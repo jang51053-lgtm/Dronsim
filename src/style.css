@@ -272,6 +272,7 @@ html, body {
 }
 
 #fpvScreen {
+  position: relative;
   flex: 1;
   background: #000;
   border-radius: 9px;
@@ -279,6 +280,14 @@ html, body {
   align-items: center;
   justify-content: center;
   overflow: hidden;
+}
+
+#fpvCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .fpv-placeholder {

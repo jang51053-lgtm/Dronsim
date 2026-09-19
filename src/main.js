@@ -30,6 +30,9 @@ const state = {
   battery: 100,
   crashed: false,
   keys: {},
+  deliveryCount: 0,
+  cameraUnlocked: false,
+  turretUnlocked: false,
 };
 
 const leftStick = new Joystick(document.getElementById('joystickLeft'));
@@ -154,6 +157,52 @@ function startGame(mode) {
       undefined,
       (e) => console.error('드론 MTL 로드 실패', e)
     );
+  }
+
+  // ---- FPV 카메라 (5회 배송 시 언락) ----
+  const fpvCanvas = document.getElementById('fpvCanvas');
+  const fpvPlaceholder = document.querySelector('.fpv-placeholder');
+  const fpvCamera = new THREE.PerspectiveCamera(70, 4 / 3, 0.1, 500);
+  fpvCamera.position.set(0, 0.15, 0.55);
+  fpvCamera.rotation.y = Math.PI; // drone.forward는 로컬 +Z라 기본 -Z를 보는 카메라를 180도 돌려야 정면을 향한다
+  drone.add(fpvCamera);
+
+  const fpvRenderer = new THREE.WebGLRenderer({ canvas: fpvCanvas, antialias: true });
+  fpvRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+
+  function resizeFpv() {
+    const w = fpvCanvas.clientWidth;
+    const h = fpvCanvas.clientHeight;
+    if (w > 0 && h > 0) {
+      fpvRenderer.setSize(w, h, false);
+      fpvCamera.aspect = w / h;
+      fpvCamera.updateProjectionMatrix();
+    }
+  }
+  resizeFpv();
+  window.addEventListener('resize', resizeFpv);
+
+  function unlockCameraFeature() {
+    if (state.cameraUnlocked) return;
+    state.cameraUnlocked = true;
+    fpvCanvas.hidden = false;
+    if (fpvPlaceholder) fpvPlaceholder.hidden = true;
+    resizeFpv();
+  }
+
+  // ---- 포탑 장착 (10회 배송 시 언락) ----
+  let turretTemplate = null;
+  async function equipTurret() {
+    if (state.turretUnlocked) return;
+    state.turretUnlocked = true;
+    if (!turretTemplate) {
+      const turretScene = await new GLTFLoader().loadAsync(assetUrl('assets/addon/turret.glb')).then((g) => g.scene);
+      turretTemplate = wrapNormalized(turretScene, 0.9, 'y');
+    }
+    const turretInst = turretTemplate.clone(true);
+    turretInst.position.set(0, 0.45, -0.25);
+    turretInst.traverse((c) => { if (c.isMesh) c.castShadow = true; });
+    drone.add(turretInst);
   }
 
   // ---- 충돌 판정 (건물/지형/바닥 박스) ----
@@ -374,17 +423,28 @@ function startGame(mode) {
     const loader = new GLTFLoader();
     const load = (file) => loader.loadAsync(cityUrl(file)).then((gltf) => gltf.scene);
 
-    let [big, brown, green, redCorner, red, roadBits, tree, bench, trafficLight, mailbox, trashCan, fireHydrant, busStop, planter, car, van, bus] =
-      await Promise.all([
-        load('big-building.glb'), load('brown-building.glb'), load('building-green.glb'),
-        load('building-red-corner.glb'), load('building-red.glb'), load('road-bits.glb'),
-        load('tree.glb'), load('bench.glb'), load('traffic-light.glb'), load('mailbox.glb'),
-        load('trash-can.glb'), load('fire-hydrant.glb'), load('bus-stop.glb'), load('planter.glb'),
-        load('car.glb'), load('van.glb'), load('bus.glb'),
-      ]).catch((err) => {
-        console.error('도시 에셋 로드 실패', err);
-        return [];
-      });
+    let [
+      big, brown, green, redCorner, red, pizzaCorner, greenhouse, roadBits,
+      tree, bench, trafficLight, mailbox, trashCan, fireHydrant, busStop, planter,
+      atm, billboard, dumpster, flowerPot, manholeCover, powerBox, stopSign, cone,
+      fence, fenceEnd, fencePiece,
+      car, van, bus, motorcycle, pickupTruck, suv, policeCar,
+      box,
+    ] = await Promise.all([
+      load('big-building.glb'), load('brown-building.glb'), load('building-green.glb'),
+      load('building-red-corner.glb'), load('building-red.glb'), load('pizza-corner.glb'), load('greenhouse.glb'), load('road-bits.glb'),
+      load('tree.glb'), load('bench.glb'), load('traffic-light.glb'), load('mailbox.glb'),
+      load('trash-can.glb'), load('fire-hydrant.glb'), load('bus-stop.glb'), load('planter.glb'),
+      load('atm.glb'), load('billboard.glb'), load('dumpster.glb'), load('flower-pot.glb'),
+      load('manhole-cover.glb'), load('power-box.glb'), load('stop-sign.glb'), load('cone.glb'),
+      load('fence.glb'), load('fence-end.glb'), load('fence-piece.glb'),
+      load('car.glb'), load('van.glb'), load('bus.glb'), load('motorcycle.glb'),
+      load('pickup-truck.glb'), load('suv.glb'), load('police-car.glb'),
+      loader.loadAsync(assetUrl('assets/addon/box.glb')).then((g) => g.scene),
+    ]).catch((err) => {
+      console.error('도시 에셋 로드 실패', err);
+      return [];
+    });
 
     if (!big) return; // 로드 실패 시 빈 도시로 두지 않고 중단 (콘솔에 에러 출력됨)
 
@@ -395,6 +455,8 @@ function startGame(mode) {
       { obj: green, height: 20 },
       { obj: redCorner, height: 18 },
       { obj: red, height: 14 },
+      { obj: pizzaCorner, height: 6 },
+      { obj: greenhouse, height: 8 },
     ];
     for (const def of buildingDefs) def.obj = wrapNormalized(def.obj, def.height, 'y');
 
@@ -426,11 +488,32 @@ function startGame(mode) {
     fireHydrant = wrapNormalized(fireHydrant, 0.8, 'y');
     busStop = wrapNormalized(busStop, 2.6, 'y');
     planter = wrapNormalized(planter, 0.9, 'y');
+    atm = wrapNormalized(atm, 1.6, 'y');
+    billboard = wrapNormalized(billboard, 5, 'y');
+    dumpster = wrapNormalized(dumpster, 1.3, 'y');
+    flowerPot = wrapNormalized(flowerPot, 0.7, 'y');
+    manholeCover = wrapNormalized(manholeCover, 0.7, 'xz');
+    powerBox = wrapNormalized(powerBox, 1.1, 'y');
+    stopSign = wrapNormalized(stopSign, 2.2, 'y');
+    cone = wrapNormalized(cone, 0.7, 'y');
+    fence = wrapNormalized(fence, 1.2, 'y');
+    fenceEnd = wrapNormalized(fenceEnd, 1.2, 'y');
+    fencePiece = wrapNormalized(fencePiece, 1.2, 'y');
     car = wrapNormalized(car, 1.5, 'y');
     van = wrapNormalized(van, 2, 'y');
     bus = wrapNormalized(bus, 3, 'y');
-    const propTemplates = [tree, bench, trafficLight, mailbox, trashCan, fireHydrant, busStop, planter];
-    const vehicleTemplates = [car, van, bus];
+    motorcycle = wrapNormalized(motorcycle, 1.2, 'y');
+    pickupTruck = wrapNormalized(pickupTruck, 1.8, 'y');
+    suv = wrapNormalized(suv, 1.9, 'y');
+    policeCar = wrapNormalized(policeCar, 1.5, 'y');
+    box = wrapNormalized(box, 0.8, 'y');
+
+    const propTemplates = [
+      tree, bench, trafficLight, mailbox, trashCan, fireHydrant, busStop, planter,
+      atm, dumpster, flowerPot, manholeCover, powerBox, stopSign, cone,
+    ];
+    const vehicleTemplates = [car, van, bus, motorcycle, pickupTruck, suv, policeCar];
+    const fenceTemplates = [fence, fenceEnd, fencePiece];
 
     // ---- 지면 ----
     const CITY_EXTENT = 260;
@@ -538,6 +621,8 @@ function startGame(mode) {
             const pz = cz + Math.sin(ang) * (CELL * 0.32);
             placeInstance(propTemplates[k % propTemplates.length], px, pz, 0, Math.random() * Math.PI * 2);
           }
+          // 광장 랜드마크용 빌보드
+          placeInstance(billboard, cx + CELL * 0.4, cz - CELL * 0.4, 0, Math.PI / 4);
           continue;
         }
 
@@ -551,12 +636,26 @@ function startGame(mode) {
         const b = new THREE.Box3().setFromObject(inst);
         if (!b.isEmpty()) collisionBoxes.push(b);
 
-        // 인도 쪽에 소품 한두 개
-        if (Math.random() < 0.6) {
-          const propTpl = propTemplates[Math.floor(Math.random() * propTemplates.length)];
-          const edgeX = cx + (Math.random() - 0.5) * CELL * 0.9;
-          const edgeZ = cz + (bj === 0 ? -1 : 1) * CELL * 0.46;
-          placeInstance(propTpl, edgeX, edgeZ, 0, Math.random() * Math.PI * 2);
+        // 인도 쪽에 소품 (밀도를 높여서 더 풍부하게)
+        for (let p = 0; p < 2; p++) {
+          if (Math.random() < 0.55) {
+            const propTpl = propTemplates[Math.floor(Math.random() * propTemplates.length)];
+            const edgeX = cx + (Math.random() - 0.5) * CELL * 0.9;
+            const edgeZ = cz + (bj === 0 ? -1 : 1) * CELL * (0.4 + p * 0.08);
+            placeInstance(propTpl, edgeX, edgeZ, 0, Math.random() * Math.PI * 2);
+          }
+        }
+
+        // 블록 한쪽 변을 따라 울타리를 짧게 둘러서 시각적 밀도 추가
+        if (Math.random() < 0.35) {
+          const fenceCount = 3;
+          const fenceSpan = CELL * 0.55;
+          const fenceZ = cz + (bi === 0 ? -1 : 1) * CELL * 0.47;
+          for (let f = 0; f < fenceCount; f++) {
+            const t = (f / (fenceCount - 1)) - 0.5;
+            const tpl = f === 0 || f === fenceCount - 1 ? fenceTemplates[1] : fenceTemplates[0];
+            placeInstance(tpl, cx + t * fenceSpan, fenceZ, 0, Math.PI / 2);
+          }
         }
       }
     }
@@ -577,65 +676,117 @@ function startGame(mode) {
     drone.position.set(stationCenter.x, DRONE_RADIUS, stationCenter.z);
     camera.position.set(stationCenter.x, DRONE_RADIUS + 4, stationCenter.z - 16);
 
-    // ---- 배송 미션 ----
-    const pickup = plazaBlocks[0] || { x: 0, z: 0 };
-    const dropoff = plazaBlocks[1] || { x: CELL, z: CELL };
+    // ---- 배송 미션: 박스 그랩 -> 이동 -> 지정 지점에 놓기, 반복 ----
+    const routeA = plazaBlocks[0] || { x: 0, z: 0 };
+    const routeB = plazaBlocks[1] || { x: CELL, z: CELL };
+    const deliveryRoutes = [
+      { from: routeA, to: routeB },
+      { from: routeB, to: routeA },
+    ];
+    let routeIndex = 0;
+    const GRAB_RADIUS = 3.2;
+    const PLACE_RADIUS = 3.2;
+
+    // 픽업 지점을 알려주는 표지(공중에 떠서 살랑거림)
     const pickupBeacon = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(1.3, 0),
+      new THREE.IcosahedronGeometry(1.1, 0),
       new THREE.MeshStandardMaterial({ color: 0x2196f3, emissive: 0x1565c0, emissiveIntensity: 0.7 })
     );
-    pickupBeacon.position.set(pickup.x, 8, pickup.z);
     scene.add(pickupBeacon);
 
-    const dropoffBeacon = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(1.3, 0),
-      new THREE.MeshStandardMaterial({ color: 0xff7043, emissive: 0xd84315, emissiveIntensity: 0.7 })
+    // 배달 지점 바닥 표시
+    const dropoffPad = new THREE.Mesh(
+      new THREE.CircleGeometry(PLACE_RADIUS, 32),
+      new THREE.MeshStandardMaterial({ color: 0xff7043, transparent: true, opacity: 0.7 })
     );
-    dropoffBeacon.position.set(dropoff.x, 8, dropoff.z);
-    dropoffBeacon.visible = false;
-    scene.add(dropoffBeacon);
+    dropoffPad.rotation.x = -Math.PI / 2;
+    scene.add(dropoffPad);
 
-    const packageMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.6, 0.5, 0.6),
-      new THREE.MeshStandardMaterial({ color: 0xa1662f })
-    );
-    packageMesh.position.set(0, -1, 0);
-    packageMesh.visible = false;
-    drone.add(packageMesh);
+    // 땅에 놓인 박스(픽업 전/배달 후 표시)
+    const worldBox = box.clone(true);
+    worldBox.traverse((c) => { if (c.isMesh) c.castShadow = true; });
+    scene.add(worldBox);
 
-    const delivery = { stage: 'pickup' };
+    // 드론이 들고 있는 박스(그랩하면 보임, 드론 자식으로 붙여서 같이 이동)
+    const carriedBox = box.clone(true);
+    carriedBox.position.set(0, -0.75, 0);
+    carriedBox.visible = false;
+    drone.add(carriedBox);
+
+    const delivery = { stage: 'toPickup', cooldown: 0 };
     const CHARGE_RATE = 100 / 15; // 15초면 완전 충전
-    setMissionText('배송 미션 · 픽업', '스페이스로 이륙해서 파란 구슬(픽업 지점)으로 이동하세요');
+
+    function startDeliveryRound() {
+      const route = deliveryRoutes[routeIndex % deliveryRoutes.length];
+      routeIndex += 1;
+      delivery.stage = 'toPickup';
+      delivery.from = route.from;
+      delivery.to = route.to;
+      pickupBeacon.position.set(route.from.x, 6, route.from.z);
+      pickupBeacon.visible = true;
+      worldBox.position.set(route.from.x, 0, route.from.z);
+      worldBox.visible = true;
+      carriedBox.visible = false;
+      dropoffPad.position.set(route.to.x, 0.03, route.to.z);
+      dropoffPad.visible = false;
+      setMissionText(
+        `배송 미션 (${state.deliveryCount}회 완료)`,
+        '파란 표시 아래 박스로 내려가 그랩하세요'
+      );
+    }
+    startDeliveryRound();
     missionPanel.hidden = false;
 
     updateMissions = (dt) => {
       pickupBeacon.rotation.y += dt;
-      dropoffBeacon.rotation.y += dt;
-      pickupBeacon.position.y = 8 + Math.sin(clock.elapsedTime * 2) * 0.4;
-      dropoffBeacon.position.y = 8 + Math.sin(clock.elapsedTime * 2 + 1) * 0.4;
+      pickupBeacon.position.y = 6 + Math.sin(clock.elapsedTime * 2) * 0.4;
 
       const distToStation = Math.hypot(drone.position.x - stationCenter.x, drone.position.z - stationCenter.z);
       if (distToStation < CHARGE_PAD_RADIUS && drone.position.y < DRONE_RADIUS + 1.5 && state.battery < 100) {
         state.battery = Math.min(100, state.battery + CHARGE_RATE * dt);
       }
 
-      if (delivery.stage === 'pickup') {
-        const d = drone.position.distanceTo(pickupBeacon.position);
-        if (d < 4) {
-          delivery.stage = 'dropoff';
+      if (delivery.stage === 'toPickup') {
+        if (drone.position.distanceTo(worldBox.position) < GRAB_RADIUS) {
+          delivery.stage = 'carrying';
           pickupBeacon.visible = false;
-          dropoffBeacon.visible = true;
-          packageMesh.visible = true;
-          setMissionText('배송 미션 · 배달', '주황 구슬(배달 지점)까지 옮겨주세요');
+          worldBox.visible = false;
+          carriedBox.visible = true;
+          dropoffPad.visible = true;
+          setMissionText(
+            `배송 미션 (${state.deliveryCount}회 완료)`,
+            '주황 지점 위로 가져가서 놓으세요'
+          );
         }
-      } else if (delivery.stage === 'dropoff') {
-        const d = drone.position.distanceTo(dropoffBeacon.position);
-        if (d < 4) {
-          delivery.stage = 'done';
-          dropoffBeacon.visible = false;
-          packageMesh.visible = false;
-          setMissionText('배송 완료', '물건을 목적지까지 무사히 옮겼습니다');
+      } else if (delivery.stage === 'carrying') {
+        const dx = drone.position.x - dropoffPad.position.x;
+        const dz = drone.position.z - dropoffPad.position.z;
+        const horizDist = Math.hypot(dx, dz);
+        if (horizDist < PLACE_RADIUS && drone.position.y < DRONE_RADIUS + 1.5) {
+          carriedBox.visible = false;
+          worldBox.position.copy(dropoffPad.position).setY(0);
+          worldBox.visible = true;
+          dropoffPad.visible = false;
+          state.deliveryCount += 1;
+
+          let extra = '';
+          if (state.deliveryCount === 5) {
+            unlockCameraFeature();
+            extra = ' — 카메라 기능 해금! 조종기 화면에 실시간 시점이 나옵니다.';
+          } else if (state.deliveryCount === 10) {
+            equipTurret();
+            extra = ' — 포탑 설치 완료! 드론에 포탑이 장착되었습니다.';
+          }
+          setMissionText(
+            `배송 완료 (누적 ${state.deliveryCount}회)`,
+            `잘했어요!${extra} 잠시 후 다음 배송이 시작됩니다`
+          );
+          delivery.stage = 'cooldown';
+          delivery.cooldown = 2.2;
         }
+      } else if (delivery.stage === 'cooldown') {
+        delivery.cooldown -= dt;
+        if (delivery.cooldown <= 0) startDeliveryRound();
       }
     };
   }
@@ -766,6 +917,7 @@ function startGame(mode) {
     updateDrone(dt);
     updateCamera(dt);
     renderer.render(scene, camera);
+    if (state.cameraUnlocked) fpvRenderer.render(scene, fpvCamera);
   }
   animate();
 
