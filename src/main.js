@@ -4,6 +4,7 @@ import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Joystick } from './joystick.js';
+import { createCombatArena } from './combat.js';
 
 // ---- 드론 스탯 (균형형 기본기, PRD 3.1) ----
 const DRONE_STATS = {
@@ -22,6 +23,26 @@ const DRONE_RADIUS = 1.1;      // 충돌 판정용 드론 반경
 const ASSET_BASE = import.meta.env.BASE_URL;
 const assetUrl = (path) => `${ASSET_BASE}${path}`;
 
+// 해금 상태는 새로고침해도 유지돼야 시작 화면에서 전투 모드를 고를 수 있다.
+const UNLOCK_KEY = 'dronsim.unlocks';
+function loadUnlocks() {
+  try {
+    return JSON.parse(localStorage.getItem(UNLOCK_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+function saveUnlock(name) {
+  const unlocks = loadUnlocks();
+  unlocks[name] = true;
+  try {
+    localStorage.setItem(UNLOCK_KEY, JSON.stringify(unlocks));
+  } catch {
+    // 저장이 막힌 환경(시크릿 모드 등)에서는 이번 세션에만 해금 유지
+  }
+}
+const unlocks = loadUnlocks();
+
 const state = {
   velocity: new THREE.Vector3(),
   yaw: 0,
@@ -30,9 +51,15 @@ const state = {
   battery: 100,
   crashed: false,
   keys: {},
+  fire: false,
+  combatMode: false,
+  hp: 100,
+  hpMax: 100,
+  ammo: 0,
+  ammoMax: 60,
   deliveryCount: 0,
-  cameraUnlocked: false,
-  turretUnlocked: false,
+  cameraUnlocked: !!unlocks.camera,
+  turretUnlocked: !!unlocks.turret,
 };
 
 const leftStick = new Joystick(document.getElementById('joystickLeft'));
@@ -45,6 +72,22 @@ window.addEventListener('keyup', (e) => { state.keys[e.code] = false; });
 document.getElementById('btnModeTraining').addEventListener('click', () => startGame('training'));
 document.getElementById('btnModeCity').addEventListener('click', () => startGame('city'));
 document.getElementById('btnMenu').addEventListener('click', () => location.reload());
+
+const btnModeCombat = document.getElementById('btnModeCombat');
+if (unlocks.combat) {
+  btnModeCombat.classList.remove('locked');
+  btnModeCombat.querySelector('.mode-note').textContent = '넓은 아레나에서 상대 드론과 겨루기';
+  btnModeCombat.addEventListener('click', () => startGame('combat'));
+} else {
+  btnModeCombat.disabled = true;
+}
+
+// 발사 버튼(조종기) — 누르고 있는 동안 계속 발사
+const btnFire = document.getElementById('btnFire');
+btnFire.addEventListener('pointerdown', (e) => { e.preventDefault(); state.fire = true; });
+for (const evt of ['pointerup', 'pointercancel', 'pointerleave']) {
+  btnFire.addEventListener(evt, () => { state.fire = false; });
+}
 
 function startGame(mode) {
   document.getElementById('startScreen').remove();
@@ -182,19 +225,26 @@ function startGame(mode) {
   resizeFpv();
   window.addEventListener('resize', resizeFpv);
 
+  let cameraActivated = false;
   function unlockCameraFeature() {
-    if (state.cameraUnlocked) return;
+    if (cameraActivated) return;
+    cameraActivated = true;
     state.cameraUnlocked = true;
+    saveUnlock('camera');
     fpvCanvas.hidden = false;
     if (fpvPlaceholder) fpvPlaceholder.hidden = true;
     resizeFpv();
   }
 
-  // ---- 포탑 장착 (10회 배송 시 언락) ----
+  // ---- 포탑 장착 (10회 배송 시 언락, 동시에 전투 모드도 해금) ----
   let turretTemplate = null;
+  let turretMounted = false;
   async function equipTurret() {
-    if (state.turretUnlocked) return;
+    if (turretMounted) return;
+    turretMounted = true;
     state.turretUnlocked = true;
+    saveUnlock('turret');
+    saveUnlock('combat');
     if (!turretTemplate) {
       const turretScene = await new GLTFLoader().loadAsync(assetUrl('assets/addon/turret.glb')).then((g) => g.scene);
       turretTemplate = wrapNormalized(turretScene, 0.9, 'y');
@@ -791,8 +841,40 @@ function startGame(mode) {
     };
   }
 
+  // ---- 전투 모드(3단계) ----
+  async function buildCombatMode() {
+    document.getElementById('btnFire').hidden = false;
+    missionPanel.hidden = false;
+    setMissionText('전투 훈련', '아레나를 불러오는 중…');
+    const arena = await createCombatArena({
+      scene,
+      camera,
+      drone,
+      state,
+      collisionBoxes,
+      wrapNormalized,
+      placeInstance,
+      assetUrl,
+      setMissionText,
+      DRONE_RADIUS,
+      hud: {
+        combatBox: document.getElementById('hudCombat'),
+        hpFill: document.getElementById('hpFill'),
+        hpValue: document.getElementById('hpValue'),
+        ammoValue: document.getElementById('ammoValue'),
+      },
+    });
+    updateMissions = arena.update;
+  }
+
+  // 이전 플레이에서 해금한 장비는 바로 장착된 상태로 시작
+  if (unlocks.camera) unlockCameraFeature();
+  if (unlocks.turret) equipTurret();
+
   if (mode === 'training') {
     buildTrainingField();
+  } else if (mode === 'combat') {
+    buildCombatMode();
   } else {
     buildModularCity();
   }
@@ -889,7 +971,8 @@ function startGame(mode) {
     if (isMoving && state.battery > 0) {
       state.battery = Math.max(0, state.battery - DRONE_STATS.batteryDrainPerSec * dt);
     }
-    if (state.battery <= 0) {
+    // 전투 모드에서는 방전 시 멈추지 않고 정비소로 귀환시킨다(전투 모듈이 처리)
+    if (state.battery <= 0 && !state.combatMode) {
       state.crashed = true;
     }
 

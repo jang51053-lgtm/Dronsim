@@ -20,7 +20,11 @@
         </button>
         <button id="btnModeCity" class="mode-btn">
           <strong>자유 비행</strong>
-          <span>도시 맵을 자유롭게 탐험</span>
+          <span>도시 맵 탐험 · 배송 미션</span>
+        </button>
+        <button id="btnModeCombat" class="mode-btn locked">
+          <strong>전투 훈련</strong>
+          <span class="mode-note">도심 배송 10회를 완료하면 해금됩니다</span>
         </button>
       </div>
     </div>
@@ -41,6 +45,17 @@
       <div class="hud-bar">
         <span class="hud-label">고도</span>
         <div class="hud-meter"><div id="altitudeFill" class="hud-fill altitude"></div></div>
+      </div>
+      <div id="hudCombat" hidden>
+        <div class="hud-bar">
+          <span class="hud-label">내구도</span>
+          <div class="hud-meter"><div id="hpFill" class="hud-fill hp"></div></div>
+          <span id="hpValue" class="hud-value">100</span>
+        </div>
+        <div class="hud-bar">
+          <span class="hud-label">탄약</span>
+          <span id="ammoValue" class="hud-value ammo">0</span>
+        </div>
       </div>
       <div id="speedReadout">0 km/h</div>
     </div>
@@ -66,6 +81,8 @@
           </div>
           <div class="rc-status-dot"></div>
         </div>
+
+        <button id="btnFire" hidden>발사</button>
 
         <div id="joystickRight" class="joystick-zone">
           <div class="joystick-base">

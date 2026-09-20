@@ -4,6 +4,8 @@ dist/
 .claude/
 
 # 원본 에셋(용량 큰 fbx/obj 원본) - 실제 사용본은 public/assets 에 있음
-dron/
-map/
-new map package/
+/dron/
+/map/
+/new map package/
+/enemy/
+/npc/

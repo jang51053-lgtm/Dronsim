@@ -80,6 +80,17 @@ html, body {
   background: linear-gradient(180deg, #45577a, #2c3c54);
 }
 
+.mode-btn.locked {
+  opacity: 0.5;
+  cursor: not-allowed;
+  background: linear-gradient(180deg, #2c333d, #222830);
+}
+
+.mode-btn.locked:hover {
+  border-color: rgba(255,255,255,0.15);
+  background: linear-gradient(180deg, #2c333d, #222830);
+}
+
 .mode-btn strong {
   font-size: 15px;
 }
@@ -181,10 +192,48 @@ html, body {
   background: linear-gradient(90deg, #3498db, #2980b9);
 }
 
+.hud-fill.hp {
+  background: linear-gradient(90deg, #ef5350, #c62828);
+}
+
 .hud-value {
   font-size: 12px;
   font-weight: 600;
   min-width: 34px;
+}
+
+.hud-value.ammo {
+  font-size: 15px;
+  color: #ffd54f;
+}
+
+#hudCombat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#btnFire {
+  position: absolute;
+  right: 6%;
+  bottom: 62%;
+  width: clamp(44px, 8vw, 62px);
+  height: clamp(44px, 8vw, 62px);
+  border-radius: 50%;
+  border: 2px solid rgba(255,255,255,0.35);
+  background: radial-gradient(circle at 35% 30%, #ef5350, #b71c1c 75%);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(0,0,0,0.5);
+  touch-action: none;
+  user-select: none;
+}
+
+#btnFire:active {
+  background: radial-gradient(circle at 35% 30%, #ff8a80, #d32f2f 75%);
+  transform: scale(0.94);
 }
 
 #speedReadout {
