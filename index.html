@@ -18,6 +18,10 @@
           <strong>비행 훈련</strong>
           <span>초록 훈련장 · 링 통과 + 착륙 미션</span>
         </button>
+        <button id="btnModeCoding" class="mode-btn">
+          <strong>코딩 비행</strong>
+          <span>블록을 조립해 드론을 자동 비행시키기</span>
+        </button>
         <button id="btnModeCity" class="mode-btn">
           <strong>자유 비행</strong>
           <span>도시 맵 탐험 · 배송 미션</span>
@@ -61,6 +65,17 @@
     </div>
 
     <div id="hint">PC 키보드: WASD 이동 · Q/E 회전 · Space/Shift 상승·하강 (아래 스틱으로도 조작 가능)</div>
+
+    <div id="blockPanel" hidden>
+      <div class="block-toolbar">
+        <button id="btnRun" class="block-btn run">실행</button>
+        <button id="btnStop" class="block-btn">정지</button>
+        <button id="btnResetDrone" class="block-btn">처음으로</button>
+        <button id="btnTogglePanel" class="block-btn ghost">접기</button>
+      </div>
+      <div id="blocklyArea"></div>
+    </div>
+    <button id="btnShowPanel" hidden>블록 열기</button>
 
     <div id="controllerDock">
       <div class="rc-body">

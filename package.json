@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "blockly": "^13.5.1",
     "three": "^0.169.0"
   },
   "devDependencies": {

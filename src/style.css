@@ -4,6 +4,11 @@
   box-sizing: border-box;
 }
 
+/* display를 지정한 요소(조종기 도크, 전투 HUD 등)에도 hidden 속성이 통하도록 */
+[hidden] {
+  display: none !important;
+}
+
 html, body {
   width: 100%;
   height: 100%;
@@ -254,6 +259,76 @@ html, body {
   pointer-events: none;
   text-align: center;
   white-space: nowrap;
+}
+
+/* ---- 블록 코딩 패널 ---- */
+#blockPanel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 18;
+  width: min(46vw, 440px);
+  display: flex;
+  flex-direction: column;
+  background: rgba(16, 19, 24, 0.92);
+  border-right: 1px solid rgba(255,255,255,0.15);
+}
+
+.block-toolbar {
+  display: flex;
+  gap: 8px;
+  padding: 10px;
+  border-bottom: 1px solid rgba(255,255,255,0.12);
+}
+
+.block-btn {
+  flex: 1;
+  padding: 10px 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.2);
+  background: #2f3945;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.block-btn:hover { background: #3b4756; }
+.block-btn.run { background: #2e7d32; border-color: #43a047; }
+.block-btn.run:hover { background: #388e3c; }
+.block-btn.ghost { flex: 0 0 auto; background: transparent; }
+
+#blocklyArea {
+  flex: 1;
+  min-height: 0;
+}
+
+#btnShowPanel {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 18;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.25);
+  background: rgba(20,22,26,0.75);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* 블록 패널이 열리면 HUD와 미션 패널이 가려지므로 남은 공간 쪽으로 비켜둔다 */
+body.coding-panel-open #hud {
+  left: calc(min(46vw, 440px) + 16px);
+}
+
+/* 조종기 도크를 숨긴 자리(하단)로 미션 안내를 내려 HUD와 겹치지 않게 한다 */
+body.coding-panel-open #missionPanel {
+  top: auto;
+  bottom: 24px;
+  left: calc(min(46vw, 440px) + (100% - min(46vw, 440px)) / 2);
 }
 
 /* ---- 조종기 도크 ---- */

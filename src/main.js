@@ -5,6 +5,7 @@ import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Joystick } from './joystick.js';
 import { createCombatArena } from './combat.js';
+import { createBlockCodingMode } from './blockcode.js';
 
 // ---- 드론 스탯 (균형형 기본기, PRD 3.1) ----
 const DRONE_STATS = {
@@ -53,6 +54,7 @@ const state = {
   keys: {},
   fire: false,
   combatMode: false,
+  programInput: null, // 블록 프로그램이 조종 중이면 이 값이 수동 입력을 대신한다
   hp: 100,
   hpMax: 100,
   ammo: 0,
@@ -70,6 +72,7 @@ window.addEventListener('keyup', (e) => { state.keys[e.code] = false; });
 
 // ---- 시작 화면 ----
 document.getElementById('btnModeTraining').addEventListener('click', () => startGame('training'));
+document.getElementById('btnModeCoding').addEventListener('click', () => startGame('coding'));
 document.getElementById('btnModeCity').addEventListener('click', () => startGame('city'));
 document.getElementById('btnMenu').addEventListener('click', () => location.reload());
 
@@ -867,6 +870,48 @@ function startGame(mode) {
     updateMissions = arena.update;
   }
 
+  // ---- 코딩 비행 모드(4단계) ----
+  async function buildBlockCodingMode() {
+    document.getElementById('controllerDock').hidden = true;
+    document.getElementById('hint').hidden = true;
+    const panel = document.getElementById('blockPanel');
+    panel.hidden = false;
+    document.body.classList.add('coding-panel-open');
+    missionPanel.hidden = false;
+
+    const coding = await createBlockCodingMode({
+      scene,
+      camera,
+      drone,
+      state,
+      collisionBoxes,
+      setMissionText,
+      DRONE_RADIUS,
+      ui: {
+        blocklyArea: document.getElementById('blocklyArea'),
+        btnRun: document.getElementById('btnRun'),
+        btnStop: document.getElementById('btnStop'),
+        btnResetDrone: document.getElementById('btnResetDrone'),
+      },
+    });
+    updateMissions = coding.update;
+
+    // 패널 접기/펼치기 — 접으면 3D 화면을 넓게 볼 수 있다
+    const btnToggle = document.getElementById('btnTogglePanel');
+    const btnShow = document.getElementById('btnShowPanel');
+    btnToggle.addEventListener('click', () => {
+      panel.hidden = true;
+      btnShow.hidden = false;
+      document.body.classList.remove('coding-panel-open');
+    });
+    btnShow.addEventListener('click', () => {
+      panel.hidden = false;
+      btnShow.hidden = true;
+      document.body.classList.add('coding-panel-open');
+      coding.resizeWorkspace();
+    });
+  }
+
   // 이전 플레이에서 해금한 장비는 바로 장착된 상태로 시작
   if (unlocks.camera) unlockCameraFeature();
   if (unlocks.turret) equipTurret();
@@ -875,12 +920,17 @@ function startGame(mode) {
     buildTrainingField();
   } else if (mode === 'combat') {
     buildCombatMode();
+  } else if (mode === 'coding') {
+    buildBlockCodingMode();
   } else {
     buildModularCity();
   }
 
   // ---- 입력 통합 (키보드 + 조이스틱) ----
   function readInput() {
+    // 블록 프로그램이 실행 중이면 프로그램이 조종간을 쥔다
+    if (state.programInput) return state.programInput;
+
     let throttle = 0;   // -1(하강) ~ 1(상승)
     let yawInput = 0;    // -1(좌회전) ~ 1(우회전)
     let pitchInput = 0;  // -1(후진) ~ 1(전진)
