@@ -524,7 +524,7 @@ export async function createCombatArena(ctx) {
     if (fireTimer > 0) fireTimer -= dt;
     if (invulnTimer > 0) invulnTimer -= dt;
 
-    if (state.keys['KeyF'] || state.fire) tryFire();
+    if (state.keys['KeyF'] || state.fire || (state.pad && state.pad.fire)) tryFire();
 
     // 배터리가 바닥나면 멈추는 대신 정비소로 귀환시킨다(수업용 톤)
     if (state.battery <= 0) {

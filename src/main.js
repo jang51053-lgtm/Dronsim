@@ -52,6 +52,7 @@ const state = {
   battery: 100,
   crashed: false,
   keys: {},
+  pad: null, // 게임패드 입력(연결 시에만 채워짐)
   fire: false,
   combatMode: false,
   programInput: null, // 블록 프로그램이 조종 중이면 이 값이 수동 입력을 대신한다
@@ -66,6 +67,65 @@ const state = {
 
 const leftStick = new Joystick(document.getElementById('joystickLeft'));
 const rightStick = new Joystick(document.getElementById('joystickRight'));
+
+// ---- 블루투스/USB 게임패드 (Gamepad API) ----
+// OS에서 페어링해둔 패드를 브라우저가 표준 게임패드로 읽어준다. 실제 드론 조종기와
+// 같은 모드2 배치: 왼쪽 스틱 = 상승·하강/회전, 오른쪽 스틱 = 전후/좌우.
+const PAD_DEADZONE = 0.18; // 초등학생 손 기준으로 넉넉하게 (PRD 5장)
+const padStatusEl = document.getElementById('padStatus');
+let padIndex = null;
+let padStatusTimer = null;
+
+function showPadStatus(text) {
+  padStatusEl.textContent = text;
+  padStatusEl.hidden = false;
+  clearTimeout(padStatusTimer);
+  padStatusTimer = setTimeout(() => { padStatusEl.hidden = true; }, 4000);
+}
+
+window.addEventListener('gamepadconnected', (e) => {
+  padIndex = e.gamepad.index;
+  showPadStatus('게임패드 연결됨 · 왼쪽 스틱: 상승·하강/회전, 오른쪽 스틱: 이동');
+});
+window.addEventListener('gamepaddisconnected', (e) => {
+  if (padIndex === e.gamepad.index) padIndex = null;
+  showPadStatus('게임패드 연결이 끊어졌습니다');
+});
+
+// 데드존 바깥 구간을 0~1로 다시 펴서, 스틱을 살짝 넘겼을 때 값이 튀지 않게 한다
+function applyDeadzone(value) {
+  const v = value || 0;
+  if (Math.abs(v) < PAD_DEADZONE) return 0;
+  return Math.sign(v) * ((Math.abs(v) - PAD_DEADZONE) / (1 - PAD_DEADZONE));
+}
+
+function pollGamepad() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  let pad = padIndex !== null ? pads[padIndex] : null;
+  if (!pad) {
+    // 페이지를 켜둔 채 연결한 경우 등 이벤트를 놓쳤을 때를 대비해 한 번 훑는다
+    for (const candidate of pads) {
+      if (candidate && candidate.connected) {
+        pad = candidate;
+        padIndex = candidate.index;
+        break;
+      }
+    }
+  }
+  if (!pad) {
+    state.pad = null;
+    return;
+  }
+  const axes = pad.axes || [];
+  const pressed = (i) => !!(pad.buttons && pad.buttons[i] && pad.buttons[i].pressed);
+  state.pad = {
+    yawInput: applyDeadzone(axes[0]),
+    throttle: -applyDeadzone(axes[1]),
+    rollInput: applyDeadzone(axes[2]),
+    pitchInput: -applyDeadzone(axes[3]),
+    fire: pressed(0) || pressed(5) || pressed(7), // A/×, R1, R2
+  };
+}
 
 window.addEventListener('keydown', (e) => { state.keys[e.code] = true; });
 window.addEventListener('keyup', (e) => { state.keys[e.code] = false; });
@@ -950,6 +1010,13 @@ function startGame(mode) {
     pitchInput += -rightStick.y;
     rollInput += rightStick.x;
 
+    if (state.pad) {
+      yawInput += state.pad.yawInput;
+      throttle += state.pad.throttle;
+      pitchInput += state.pad.pitchInput;
+      rollInput += state.pad.rollInput;
+    }
+
     return {
       throttle: THREE.MathUtils.clamp(throttle, -1, 1),
       yawInput: THREE.MathUtils.clamp(yawInput, -1, 1),
@@ -1047,6 +1114,7 @@ function startGame(mode) {
   function animate() {
     requestAnimationFrame(animate);
     const dt = Math.min(0.05, clock.getDelta());
+    pollGamepad();
     updateDrone(dt);
     updateCamera(dt);
     renderer.render(scene, camera);
