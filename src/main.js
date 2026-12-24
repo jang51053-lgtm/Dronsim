@@ -9,6 +9,7 @@ import { createGamepadControl } from './gamepad.js';
 import { createCombatArena } from './combat.js';
 import { createBlockCodingMode } from './blockcode.js';
 import { createFarmMode } from './farm.js';
+import { startShow } from './show.js';
 import { buildCityMap } from './city.js';
 import { loadTrainingTerrain } from './terrain.js';
 import { wrapNormalized, wrapRescaled } from './normalize.js';
@@ -122,6 +123,13 @@ document.getElementById('btnModeTraining').addEventListener('click', () => start
 document.getElementById('btnModeCoding').addEventListener('click', () => startGame('coding'));
 document.getElementById('btnModeCity').addEventListener('click', () => startGame('city'));
 document.getElementById('btnModeFarm').addEventListener('click', () => startGame('farm'));
+// 드론 쇼는 조종하지 않는 모드라 비행 루프를 쓰지 않고 따로 돌아간다
+document.getElementById('btnModeShow').addEventListener('click', () => {
+  menu.close();
+  document.getElementById('btnMenu').hidden = false;
+  const show = startShow({ assetUrl });
+  if (import.meta.env.DEV) window.show = show;
+});
 document.getElementById('btnMenu').addEventListener('click', () => location.reload());
 
 const btnModeCombat = document.getElementById('btnModeCombat');

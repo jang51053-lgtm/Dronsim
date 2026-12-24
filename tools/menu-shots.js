@@ -6,6 +6,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { buildCityMap } from '../src/city.js';
 import { loadTrainingTerrain } from '../src/terrain.js';
 import { buildFarmMap } from '../src/farmMap.js';
+import { createLamps, lampColor, lightUpCity, nightLights } from '../src/showStage.js';
+import { sceneSlots, patternDots } from '../src/showPlan.js';
 import { wrapNormalized, wrapRescaled } from '../src/normalize.js';
 import { createDroneModel } from '../src/drone.js';
 import { MENU_SHOTS, SHOT_WIDTH, SHOT_HEIGHT } from '../src/menuShots.js';
@@ -156,6 +158,20 @@ const builders = {
       scene.add(m);
     }
     await new Promise((r) => setTimeout(r, 2500));
+    return scene;
+  },
+  async show() {
+    const scene = new THREE.Scene();
+    nightLights(scene);
+    await buildCityMap({ scene, assetUrl, collisionBoxes: [], wrapNormalized, wrapRescaled });
+    lightUpCity(scene);
+    const slots = sceneSlots({ dots: patternDots('heart') }).filter((s) => s.color);
+    const lamps = createLamps(scene, slots.length);
+    lamps.material.uniforms.uScale.value = SHOT_HEIGHT / 2 / Math.tan((MENU_SHOTS.show.camera.fov * Math.PI) / 360);
+    slots.forEach((s, i) => {
+      lamps.position.setXYZ(i, -s.x, s.y - 2, -88);
+      lamps.color.setXYZ(i, ...lampColor(s.color).toArray());
+    });
     return scene;
   },
   city: cityScene,

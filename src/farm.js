@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildFarmMap, CELL, YARD_PAD } from './farmMap.js';
 import { createSprayer } from './farmProps.js';
+import { el } from './dom.js';
 
 // 농사 드론 모드: 밭 고르기 → 몇 줄로 날지 어림하기 → 뿌리기 → 결과.
 // 밭을 0.5m 칸으로 나눠 칸마다 받은 비료의 양과 겹친 횟수를 기록한다.
@@ -49,12 +50,6 @@ function loadStars() {
 const MAP_COLORS = {
   dry: [201, 185, 104], thin: [156, 190, 88], fed: [63, 165, 53], over: [40, 112, 190],
 };
-
-function el(tag, props = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-}
 
 // 물방울: 노즐에서 나와 아래로 퍼지며 떨어진다
 function createSpray(scene) {

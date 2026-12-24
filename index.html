@@ -69,6 +69,16 @@
             <span>밭에 비료를 고르게 뿌리기</span>
           </span>
         </button>
+        <button id="btnModeShow" class="mode-card">
+          <span class="card-art">
+            <img src="/assets/menu/show.webp" alt="" width="720" height="640" />
+            <canvas class="card-drone" data-shot="show"></canvas>
+          </span>
+          <span class="card-text">
+            <strong>드론 쇼</strong>
+            <span>48대로 밤하늘에 그림 그리기</span>
+          </span>
+        </button>
         <button id="btnModeCombat" class="mode-card locked">
           <span class="card-art">
             <img src="/assets/menu/combat.webp" alt="" width="720" height="640" />
@@ -139,6 +149,8 @@
       <div id="missionDesc">-</div>
       <button id="btnFarmDone" type="button" hidden>마치기</button>
     </div>
+
+    <div id="showApp" hidden></div>
 
     <div id="farmPanel" role="dialog" aria-label="농사 드론 안내" hidden></div>
 
