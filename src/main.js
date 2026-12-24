@@ -6,6 +6,7 @@ import {
   DRONE_COLORS, FEET_Y, createDroneModel, createDronePreview, createDust, loadDroneColor, saveDroneColor,
 } from './drone.js';
 import { createRotorSound, isSoundOn } from './sound.js';
+import { createGamepadControl } from './gamepad.js';
 import { createCombatArena } from './combat.js';
 import { createBlockCodingMode } from './blockcode.js';
 import { buildCityMap } from './city.js';
@@ -74,64 +75,37 @@ const state = {
 const leftStick = new Joystick(document.getElementById('joystickLeft'));
 const rightStick = new Joystick(document.getElementById('joystickRight'));
 
-// ---- 블루투스/USB 게임패드 (Gamepad API) ----
-// OS에서 페어링해둔 패드를 브라우저가 표준 게임패드로 읽어준다. 실제 드론 조종기와
-// 같은 모드2 배치: 왼쪽 스틱 = 상승·하강/회전, 오른쪽 스틱 = 전후/좌우.
-const PAD_DEADZONE = 0.18; // 초등학생 손 기준으로 넉넉하게 (PRD 5장)
+// ---- 블루투스/USB 컨트롤러 ----
+// 연결되면 화면 조종기의 스틱을 치워 시야를 넓히고, 끊기면 곧바로 되돌린다.
 const padStatusEl = document.getElementById('padStatus');
-let padIndex = null;
+const btnPadStart = document.getElementById('btnPadStart');
+const btnPad = document.getElementById('btnPad');
+const hintEl = document.getElementById('hint');
+const KEYBOARD_HINT = hintEl.textContent;
 let padStatusTimer = null;
 
-function showPadStatus(text) {
-  padStatusEl.textContent = text;
-  padStatusEl.hidden = false;
-  clearTimeout(padStatusTimer);
-  padStatusTimer = setTimeout(() => { padStatusEl.hidden = true; }, 4000);
-}
-
-window.addEventListener('gamepadconnected', (e) => {
-  padIndex = e.gamepad.index;
-  showPadStatus('게임패드 연결됨 · 왼쪽 스틱: 상승·하강/회전, 오른쪽 스틱: 이동');
+const controller = createGamepadControl({
+  notify(text, good) {
+    padStatusEl.textContent = text;
+    padStatusEl.classList.toggle('warn', !good);
+    padStatusEl.hidden = false;
+    clearTimeout(padStatusTimer);
+    padStatusTimer = setTimeout(() => { padStatusEl.hidden = true; }, 5000);
+  },
+  onChange({ enabled, connected }) {
+    const label = !enabled ? '꺼짐' : connected ? '연결됨' : '연결 안 됨';
+    btnPadStart.querySelector('span').textContent = label;
+    for (const btn of [btnPadStart, btnPad]) btn.classList.toggle('connected', connected);
+    document.body.classList.toggle('pad-active', connected);
+    hintEl.textContent = connected
+      ? '왼쪽 스틱: 상승·하강 / 회전 · 오른쪽 스틱: 이동 · A(×), R1, R2: 발사'
+      : KEYBOARD_HINT;
+  },
 });
-window.addEventListener('gamepaddisconnected', (e) => {
-  if (padIndex === e.gamepad.index) padIndex = null;
-  showPadStatus('게임패드 연결이 끊어졌습니다');
-});
-
-// 데드존 바깥 구간을 0~1로 다시 펴서, 스틱을 살짝 넘겼을 때 값이 튀지 않게 한다
-function applyDeadzone(value) {
-  const v = value || 0;
-  if (Math.abs(v) < PAD_DEADZONE) return 0;
-  return Math.sign(v) * ((Math.abs(v) - PAD_DEADZONE) / (1 - PAD_DEADZONE));
-}
-
-function pollGamepad() {
-  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-  let pad = padIndex !== null ? pads[padIndex] : null;
-  if (!pad) {
-    // 페이지를 켜둔 채 연결한 경우 등 이벤트를 놓쳤을 때를 대비해 한 번 훑는다
-    for (const candidate of pads) {
-      if (candidate && candidate.connected) {
-        pad = candidate;
-        padIndex = candidate.index;
-        break;
-      }
-    }
-  }
-  if (!pad) {
-    state.pad = null;
-    return;
-  }
-  const axes = pad.axes || [];
-  const pressed = (i) => !!(pad.buttons && pad.buttons[i] && pad.buttons[i].pressed);
-  state.pad = {
-    yawInput: applyDeadzone(axes[0]),
-    throttle: -applyDeadzone(axes[1]),
-    rollInput: applyDeadzone(axes[2]),
-    pitchInput: -applyDeadzone(axes[3]),
-    fire: pressed(0) || pressed(5) || pressed(7), // A/×, R1, R2
-  };
-}
+for (const btn of [btnPadStart, btnPad]) btn.addEventListener('click', () => controller.openCheck());
+// 버튼에 초점이 남아 있으면 상승 키(Space)가 그 버튼을 다시 누르게 된다
+for (const btn of document.querySelectorAll('.corner-btn')) btn.addEventListener('click', () => btn.blur());
+document.getElementById('padDialog').addEventListener('close', () => document.activeElement?.blur());
 
 window.addEventListener('keydown', (e) => { state.keys[e.code] = true; });
 window.addEventListener('keyup', (e) => { state.keys[e.code] = false; });
@@ -197,6 +171,7 @@ function startGame(mode) {
 
   document.getElementById('startScreen').remove();
   document.getElementById('btnMenu').hidden = false;
+  btnPad.hidden = false;
 
   // ---- 렌더러 / 씬 / 카메라 ----
   const canvas = document.getElementById('scene');
@@ -974,10 +949,15 @@ function startGame(mode) {
   function animate() {
     requestAnimationFrame(animate);
     const dt = Math.min(0.05, clock.getDelta());
-    pollGamepad();
-    updateDrone(dt);
-    updateDroneLook(dt);
-    updateCamera(dt);
+    state.pad = controller.poll();
+    // 연결 점검 창이 열려 있는 동안은 게임을 멈춘다(배터리·상대 드론·프로그램 모두)
+    if (controller.isChecking()) {
+      sound.update(0, 0);
+    } else {
+      updateDrone(dt);
+      updateDroneLook(dt);
+      updateCamera(dt);
+    }
     followSun();
     renderer.render(scene, camera);
     // 조종기 화면은 작으므로 두 프레임에 한 번만 그려 부담을 줄인다

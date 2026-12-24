@@ -32,13 +32,60 @@
           <strong>전투 훈련</strong>
           <span class="mode-note">도심 배송 10회를 완료하면 해금됩니다</span>
         </button>
+        <button id="btnPadStart" class="pad-btn">컨트롤러 <span></span></button>
       </div>
     </div>
 
     <button id="btnMenu" class="corner-btn" hidden>메뉴로</button>
     <button id="btnSound" class="corner-btn" hidden>소리 끄기</button>
 
-    <div id="padStatus" hidden></div>
+    <button id="btnPad" class="corner-btn" hidden>컨트롤러</button>
+
+    <div id="padStatus" role="status" hidden></div>
+
+    <dialog id="padDialog" aria-labelledby="padDialogTitle">
+      <div class="pad-head">
+        <h2 id="padDialogTitle">컨트롤러 모드</h2>
+        <button id="padToggle" type="button" role="switch" aria-checked="true" aria-labelledby="padDialogTitle"></button>
+      </div>
+      <p id="padDialogStatus" role="status"></p>
+
+      <ol id="padGuide">
+        <li><strong>컨트롤러를 연결 모드로 바꾸기</strong>
+          Xbox: 위쪽 연결 버튼을 길게<br />
+          PlayStation: PS 버튼과 만들기(공유) 버튼을 함께 길게<br />
+          Switch 프로콘: 위쪽 동기화 버튼을 길게</li>
+        <li><strong>기기 설정의 Bluetooth에서 고르기</strong>
+          패드나 컴퓨터의 설정을 열고 컨트롤러 이름을 누르세요</li>
+        <li><strong>이 화면에서 아무 버튼이나 누르기</strong>
+          한 번 눌러야 게임이 컨트롤러를 알아봅니다</li>
+      </ol>
+
+      <div id="padTest" hidden>
+        <div class="pad-sticks">
+          <div class="pad-stick">
+            <span class="pad-up">상승</span>
+            <span class="pad-left">왼쪽 회전</span>
+            <div class="pad-ring"><i class="pad-dot"></i></div>
+            <span class="pad-right">오른쪽 회전</span>
+            <span class="pad-down">하강</span>
+          </div>
+          <div class="pad-stick">
+            <span class="pad-up">앞으로</span>
+            <span class="pad-left">왼쪽</span>
+            <div class="pad-ring"><i class="pad-dot"></i></div>
+            <span class="pad-right">오른쪽</span>
+            <span class="pad-down">뒤로</span>
+          </div>
+        </div>
+        <div class="pad-fire">
+          <span id="padFireLabel">발사</span>
+          <i class="pad-chip">A / ×</i><i class="pad-chip">R1</i><i class="pad-chip">R2</i>
+        </div>
+      </div>
+      <p id="padAdvice" hidden></p>
+      <button id="padDialogClose" type="button">닫기</button>
+    </dialog>
 
     <div id="missionPanel" hidden>
       <div id="missionTitle">미션</div>
@@ -69,7 +116,7 @@
       <div id="speedReadout">0 km/h</div>
     </div>
 
-    <div id="hint">PC 키보드: WASD 이동 · Q/E 회전 · Space/Shift 상승·하강 · F 발사 (화면 스틱 / 블루투스 게임패드도 사용 가능)</div>
+    <div id="hint">PC 키보드: WASD 이동 · Q/E 회전 · Space/Shift 상승·하강 · F 발사 (화면 스틱 / 블루투스 컨트롤러도 사용 가능)</div>
 
     <div id="blockPanel" hidden>
       <div class="block-toolbar">
