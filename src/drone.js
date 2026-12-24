@@ -259,6 +259,7 @@ export async function createDroneModel(assetUrl) {
     const hit = new THREE.Raycaster(origin, down).intersectObject(source, true)[0];
     mount.position.y = (hit ? group.worldToLocal(hit.point.clone()).y : 0.18) - 0.02;
     group.add(mount);
+    return mount;
   }
 
   return { group, setColor, spinRotors, mountCamera, stabilizeCamera, mountTurret };
@@ -343,51 +344,4 @@ export function createDust(scene) {
     }
   }
   return { update };
-}
-
-// ---- 시작 화면 미리보기 ----
-export async function createDronePreview(canvas, assetUrl, color) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 2.4));
-  const sun = new THREE.DirectionalLight(0xffffff, 3);
-  sun.position.set(3, 6, 4);
-  scene.add(sun);
-  const camera = new THREE.PerspectiveCamera(30, 2, 0.1, 50);
-  camera.position.set(0, 2.1, 4.9);
-  camera.lookAt(0, -0.15, 0);
-
-  const model = await createDroneModel(assetUrl);
-  model.setColor(color);
-  scene.add(model.group);
-
-  let running = true;
-  let last = performance.now();
-  function frame(now) {
-    if (!running) return;
-    requestAnimationFrame(frame);
-    const dt = Math.min(0.05, (now - last) / 1000);
-    last = now;
-    const { clientWidth: w, clientHeight: h } = canvas;
-    if (w && h && (canvas.width !== Math.floor(w * renderer.getPixelRatio()))) {
-      renderer.setSize(w, h, false);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-    }
-    model.group.rotation.y += dt * 0.6;
-    model.spinRotors(0.5, dt);
-    renderer.render(scene, camera);
-  }
-  requestAnimationFrame(frame);
-
-  return {
-    setColor: model.setColor,
-    // 게임을 시작하면 그래픽 자원을 돌려준다
-    dispose() {
-      running = false;
-      renderer.dispose();
-      renderer.forceContextLoss();
-    },
-  };
 }

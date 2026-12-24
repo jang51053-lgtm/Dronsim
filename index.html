@@ -11,29 +11,66 @@
     <canvas id="scene"></canvas>
 
     <div id="startScreen">
-      <div class="start-card">
+      <img class="start-sky" src="/assets/menu/hero.webp" alt="" />
+      <header class="start-head">
         <h1>드론 비행 시뮬레이션</h1>
-        <canvas id="dronePreview" aria-label="내 드론 미리보기"></canvas>
-        <div id="droneColors" role="group" aria-label="드론 색 고르기"></div>
-        <p>드론 색을 고르고 모드를 선택하세요</p>
-        <button id="btnModeTraining" class="mode-btn">
-          <strong>비행 훈련</strong>
-          <span>초록 훈련장 · 링 통과 + 착륙 미션</span>
-        </button>
-        <button id="btnModeCoding" class="mode-btn">
-          <strong>코딩 비행</strong>
-          <span>블록을 조립해 드론을 자동 비행시키기</span>
-        </button>
-        <button id="btnModeCity" class="mode-btn">
-          <strong>자유 비행</strong>
-          <span>도시 맵 탐험 · 배송 미션</span>
-        </button>
-        <button id="btnModeCombat" class="mode-btn locked">
-          <strong>전투 훈련</strong>
-          <span class="mode-note">도심 배송 10회를 완료하면 해금됩니다</span>
-        </button>
         <button id="btnPadStart" class="pad-btn">컨트롤러 <span></span></button>
+      </header>
+      <div class="start-hero">
+        <canvas id="dronePreview" role="img" aria-label="내 드론 미리보기"></canvas>
+        <div id="droneColors" role="group" aria-label="드론 색 고르기"></div>
       </div>
+      <nav class="mode-cards" aria-label="모드 고르기">
+        <button id="btnModeTraining" class="mode-card">
+          <span class="card-art">
+            <img src="/assets/menu/training.webp" alt="" width="720" height="640" />
+            <canvas class="card-drone" data-shot="training"></canvas>
+          </span>
+          <span class="card-text">
+            <strong>비행 훈련</strong>
+            <span>링을 통과하고 착륙하기</span>
+          </span>
+        </button>
+        <button id="btnModeCoding" class="mode-card">
+          <span class="card-art">
+            <img src="/assets/menu/coding.webp" alt="" width="720" height="640" />
+            <canvas class="card-drone" data-shot="coding"></canvas>
+            <svg class="card-blocks" viewBox="0 0 132 118" aria-hidden="true">
+              <path fill="#43a047" d="M4 4h12l5 5h12l5-5h52v30H38l-5 5H21l-5-5H4z" />
+              <path fill="#1e88e5" d="M4 36h12l5 5h12l5-5h88v30H38l-5 5H21l-5-5H4z" />
+              <path fill="#8e24aa" d="M4 68h12l5 5h12l5-5h76v30H38l-5 5H21l-5-5H4z" />
+              <text x="13" y="26">이륙하기</text>
+              <text x="13" y="58">앞으로 13 미터</text>
+              <text x="13" y="90">오른쪽 돌기</text>
+            </svg>
+          </span>
+          <span class="card-text">
+            <strong>코딩 비행</strong>
+            <span>블록을 조립해 자동 비행하기</span>
+          </span>
+        </button>
+        <button id="btnModeCity" class="mode-card">
+          <span class="card-art">
+            <img src="/assets/menu/city.webp" alt="" width="720" height="640" />
+            <canvas class="card-drone" data-shot="city"></canvas>
+          </span>
+          <span class="card-text">
+            <strong>도시 배송</strong>
+            <span>도시를 날며 택배 나르기</span>
+          </span>
+        </button>
+        <button id="btnModeCombat" class="mode-card locked">
+          <span class="card-art">
+            <img src="/assets/menu/combat.webp" alt="" width="720" height="640" />
+            <canvas class="card-drone" data-shot="combat"></canvas>
+            <svg class="card-lock" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1a5 5 0 0 0-5 5v4H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 9V6a3 3 0 0 1 6 0v4z" /></svg>
+          </span>
+          <span class="card-text">
+            <strong>전투 훈련</strong>
+            <span class="mode-note">배송 10번을 완료하면 열려요</span>
+          </span>
+        </button>
+      </nav>
     </div>
 
     <button id="btnMenu" class="corner-btn" hidden>메뉴로</button>

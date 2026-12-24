@@ -2,15 +2,15 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Joystick } from './joystick.js';
-import {
-  DRONE_COLORS, FEET_Y, createDroneModel, createDronePreview, createDust, loadDroneColor, saveDroneColor,
-} from './drone.js';
+import { FEET_Y, createDroneModel, createDust } from './drone.js';
+import { createMenu } from './menu.js';
 import { createRotorSound, isSoundOn } from './sound.js';
 import { createGamepadControl } from './gamepad.js';
 import { createCombatArena } from './combat.js';
 import { createBlockCodingMode } from './blockcode.js';
 import { buildCityMap } from './city.js';
 import { loadTrainingTerrain } from './terrain.js';
+import { wrapNormalized, wrapRescaled } from './normalize.js';
 
 // ---- 드론 스탯 (균형형 기본기, PRD 3.1) ----
 const DRONE_STATS = {
@@ -119,7 +119,7 @@ document.getElementById('btnMenu').addEventListener('click', () => location.relo
 const btnModeCombat = document.getElementById('btnModeCombat');
 if (unlocks.combat) {
   btnModeCombat.classList.remove('locked');
-  btnModeCombat.querySelector('.mode-note').textContent = '넓은 아레나에서 상대 드론과 겨루기';
+  btnModeCombat.querySelector('.mode-note').textContent = '상대 드론과 실력 겨루기';
   btnModeCombat.addEventListener('click', () => startGame('combat'));
 } else {
   btnModeCombat.disabled = true;
@@ -132,36 +132,11 @@ for (const evt of ['pointerup', 'pointercancel', 'pointerleave']) {
   btnFire.addEventListener(evt, () => { state.fire = false; });
 }
 
-// ---- 드론 색 고르기 ----
-let droneColor = loadDroneColor();
-let preview = null;
-let gameStarted = false;
-createDronePreview(document.getElementById('dronePreview'), assetUrl, droneColor).then((p) => {
-  preview = p;
-  p.setColor(droneColor); // 불러오는 사이에 색을 바꿨을 수 있다
-  if (gameStarted) p.dispose();
-}).catch((err) => console.warn('드론 미리보기를 띄우지 못했습니다', err));
-
-const swatches = DRONE_COLORS.map((color) => {
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'swatch';
-  btn.style.setProperty('--swatch', `#${color.shell.toString(16).padStart(6, '0')}`);
-  btn.setAttribute('aria-label', `드론 색 ${color.name}`);
-  btn.setAttribute('aria-pressed', String(color === droneColor));
-  btn.addEventListener('click', () => {
-    droneColor = color;
-    saveDroneColor(color.id);
-    swatches.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-    preview?.setColor(color);
-  });
-  document.getElementById('droneColors').append(btn);
-  return btn;
-});
+const menu = createMenu({ assetUrl, unlocks });
 
 function startGame(mode) {
-  gameStarted = true;
-  preview?.dispose();
+  const droneColor = menu.getColor();
+  menu.close();
   const sound = createRotorSound();
   const btnSound = document.getElementById('btnSound');
   const showSoundState = (on) => { btnSound.textContent = on ? '소리 끄기' : '소리 켜기'; };
@@ -169,7 +144,6 @@ function startGame(mode) {
   btnSound.hidden = false;
   btnSound.addEventListener('click', () => showSoundState(sound.toggle()));
 
-  document.getElementById('startScreen').remove();
   document.getElementById('btnMenu').hidden = false;
   btnPad.hidden = false;
 
@@ -438,34 +412,6 @@ function startGame(mode) {
   }
 
   // ---- 도심 맵 (모듈형 도시 키트로 직접 조립) ----
-
-  // 오브젝트를 지정한 치수에 맞춰 균일 스케일하고, 밑면이 y=0 / 가로세로 중심이
-  // (0,0)에 오도록 자식으로 감싼 래퍼 그룹을 반환한다. 이후 이 래퍼를 clone해서
-  // wrapper.position.set(x, 지면높이, z)만 하면 정확히 바닥에 붙는다.
-  // (재배치 오프셋을 원본 오브젝트의 position에 직접 넣으면, 나중에 배치할 때
-  // 그 position을 다시 덮어써서 오프셋이 날아가 버리므로 래퍼로 분리해야 한다.)
-  // 원본 에셋마다 피벗 위치/스케일이 제각각이라 (export 파이프라인이 달라 원점이
-  // sheet 배치 좌표에 남아있기도 함) 매번 이렇게 정규화해야 안전하다.
-  function wrapNormalized(obj, targetDim, axis) {
-    const box0 = new THREE.Box3().setFromObject(obj);
-    const size0 = box0.getSize(new THREE.Vector3());
-    const raw = axis === 'y' ? size0.y : Math.max(size0.x, size0.z);
-    const scale = raw > 1e-6 ? targetDim / raw : 1;
-    return wrapRescaled(obj, scale);
-  }
-
-  function wrapRescaled(obj, scale) {
-    obj.scale.multiplyScalar(scale);
-    obj.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(obj);
-    const center = box.getCenter(new THREE.Vector3());
-    obj.position.x -= center.x;
-    obj.position.z -= center.z;
-    obj.position.y -= box.min.y;
-    const wrapper = new THREE.Group();
-    wrapper.add(obj);
-    return wrapper;
-  }
 
   function placeInstance(template, x, z, y = 0, rotY = 0) {
     const inst = template.clone(true);

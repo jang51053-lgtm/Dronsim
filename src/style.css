@@ -34,104 +34,186 @@ html, body {
   height: 100%;
 }
 
+/* ---- 시작 화면: 도시 하늘 위에 내 드론이 떠 있고, 아래에 모드 카드가 한 줄로 놓인다 ---- */
 #startScreen {
   position: absolute;
   inset: 0;
   z-index: 50;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  background: radial-gradient(circle at 50% 30%, #2a3b52, #0a0f1a 75%);
+  flex-direction: column;
+  gap: 14px;
+  padding:
+    max(18px, env(safe-area-inset-top, 0px))
+    max(24px, env(safe-area-inset-right, 0px))
+    max(24px, env(safe-area-inset-bottom, 0px))
+    max(24px, env(safe-area-inset-left, 0px));
+  background: #7cc4f7;
+  color: #10243f;
+}
+.start-sky {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
-.start-card {
+.start-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.start-head h1 {
+  font-size: clamp(22px, 3.1vw, 38px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  word-break: keep-all;
+}
+
+.start-hero {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
-  padding: 20px 28px;
-  width: min(94vw, 380px);
-  max-height: 100%;
-  overflow-y: auto;
-  touch-action: pan-y;
-  color: #fff;
-  text-align: center;
+  align-items: center;
 }
-
-.start-card h1 {
-  font-size: 22px;
-  margin-bottom: 2px;
-}
-
-.start-card p {
-  color: rgba(255,255,255,0.6);
-  font-size: 13px;
-  margin-bottom: 4px;
-}
-
 #dronePreview {
-  display: block;
-  width: 100%;
-  height: clamp(110px, 21vh, 170px);
+  flex: 1;
+  min-height: 0;
+  width: min(100%, 640px);
 }
-
 #droneColors {
   display: flex;
-  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 6px 18px rgba(16, 36, 63, 0.22);
 }
-
 .swatch {
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  border: 2px solid rgba(255,255,255,0.28);
+  border: 1px solid rgba(16, 36, 63, 0.25);
   background: var(--swatch);
   cursor: pointer;
 }
-
 .swatch[aria-pressed="true"] {
-  border-color: #fff;
-  outline: 2px solid #fff;
+  outline: 3px solid #10243f;
   outline-offset: 2px;
 }
 
-.mode-btn {
+.mode-cards {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: clamp(10px, 1.6vw, 20px);
+  width: min(100%, 1240px);
+  margin: 0 auto;
+}
+.mode-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 10px 26px rgba(16, 36, 63, 0.3);
+  transition: transform 0.16s ease-out, box-shadow 0.16s ease-out;
+}
+.mode-card:active { transform: scale(0.98); }
+.mode-card:focus-visible, .pad-btn:focus-visible, .swatch:focus-visible { outline: 4px solid #ffb300; outline-offset: 3px; }
+.card-art {
+  position: relative;
+  display: block;
+  height: clamp(130px, 28vh, 330px);
+  overflow: hidden;
+  background: #9fd2f5;
+}
+.card-art img, .card-drone {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 78% 50%; /* 카드가 좁아져도 드론이 잘리지 않게 */
+}
+#btnModeCombat .card-art > * { object-position: 32% 50%; }
+.card-drone {
+  opacity: 0;
+  transition: opacity 0.3s, transform 0.25s ease-out;
+}
+#startScreen.ready .card-drone { opacity: 1; }
+@media (hover: hover) {
+  .mode-card:not(.locked):hover { transform: translateY(-6px); box-shadow: 0 18px 34px rgba(16, 36, 63, 0.38); }
+  .mode-card:not(.locked):hover .card-drone { transform: translateY(-3%) scale(1.05); }
+}
+.card-blocks {
+  position: absolute;
+  left: 5%;
+  bottom: 3%;
+  width: 52%;
+  max-height: 60%;
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.35));
+}
+.card-blocks text { fill: #fff; font-size: 14px; font-weight: 700; }
+
+.card-text {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 14px 18px;
-  border-radius: 12px;
-  border: 1px solid rgba(255,255,255,0.15);
-  background: linear-gradient(180deg, #3a4a63, #263449);
+  padding: 13px 15px 16px;
+}
+.card-text strong { font-size: clamp(16px, 1.9vw, 21px); letter-spacing: -0.01em; }
+.card-text span {
+  font-size: clamp(12px, 1.3vw, 14px);
+  line-height: 1.4;
+  color: #4a5b72;
+  word-break: keep-all;
+}
+
+.card-lock { display: none; }
+.mode-card.locked { cursor: not-allowed; background: #dfe5ec; }
+.mode-card.locked img, .mode-card.locked .card-drone { filter: grayscale(0.85) brightness(0.62); }
+.mode-card.locked .card-lock {
+  display: block;
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 46px;
+  height: 46px;
   color: #fff;
-  cursor: pointer;
-  text-align: left;
-  font: inherit;
 }
 
-.mode-btn:hover {
-  border-color: rgba(255,255,255,0.4);
-  background: linear-gradient(180deg, #45577a, #2c3c54);
+/* 좁은 화면(폰 세로): 카드를 옆으로 밀어서 고른다 */
+@media (max-width: 620px) {
+  .mode-cards {
+    grid-auto-columns: 44%;
+    width: calc(100% + 48px);
+    margin: 0 -24px;
+    padding: 4px 24px 8px;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scroll-padding: 24px;
+    touch-action: pan-x;
+  }
+  .mode-card { scroll-snap-align: start; }
+  .swatch { width: 32px; height: 32px; }
 }
-
-.mode-btn.locked {
-  opacity: 0.5;
-  cursor: not-allowed;
-  background: linear-gradient(180deg, #2c333d, #222830);
-}
-
-.mode-btn.locked:hover {
-  border-color: rgba(255,255,255,0.15);
-  background: linear-gradient(180deg, #2c333d, #222830);
-}
-
-.mode-btn strong {
-  font-size: 15px;
-}
-
-.mode-btn span {
-  font-size: 12px;
-  color: rgba(255,255,255,0.6);
+/* 낮은 화면(폰 가로): 색 고르기를 드론 옆으로 */
+@media (max-height: 480px) {
+  #startScreen { gap: 8px; padding-top: 10px; padding-bottom: 12px; }
+  .start-hero { flex-direction: row; justify-content: center; }
+  #dronePreview { flex: 0 1 260px; height: 100%; }
+  .card-art { height: 30vh; }
+  .card-text { padding: 8px 12px 10px; }
 }
 
 #btnSound {
@@ -147,20 +229,22 @@ html, body {
 }
 
 .pad-btn {
-  padding: 11px 18px;
-  border-radius: 12px;
-  border: 1px solid rgba(255,255,255,0.22);
-  background: transparent;
-  color: #fff;
-  font: inherit;
-  font-size: 13px;
+  flex: none;
   display: flex;
-  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: #10243f;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
+  box-shadow: 0 4px 12px rgba(16, 36, 63, 0.2);
 }
-.pad-btn:hover { border-color: rgba(255,255,255,0.5); }
-.pad-btn span { color: rgba(255,255,255,0.65); }
-.pad-btn.connected span { color: #6fdc96; }
+.pad-btn span { font-weight: 400; color: #4a5b72; }
+.pad-btn.connected span { color: #187a40; font-weight: 700; }
 
 .corner-btn {
   position: absolute;
