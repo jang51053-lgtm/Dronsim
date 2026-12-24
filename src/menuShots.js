@@ -19,6 +19,11 @@ export const MENU_SHOTS = {
     drone: { position: [23.7, 13, -45.6], rotation: [0.14, Math.PI - 0.55, 0.06], carrying: true },
     sun: 0xfff4e0,
   },
+  farm: {
+    camera: { position: [5.8, 6.4, 23.6], target: [-0.6, 1.6, 34], fov: 46 },
+    drone: { position: [2, 3.6, 30], rotation: [0.16, 0, -0.05], sprayer: true },
+    sun: 0xfff4e0,
+  },
   combat: {
     camera: { position: [3.6, 12.4, 8.6], target: [-0.4, 10.3, -10], fov: 42 },
     drone: { position: [1.4, 10, 1.2], rotation: [0.2, Math.PI + 0.25, 0.16], turret: true },

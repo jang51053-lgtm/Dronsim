@@ -3,9 +3,10 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRONE_COLORS, createDroneModel, loadDroneColor, saveDroneColor } from './drone.js';
 import { MENU_SHOTS, SHOT_WIDTH, SHOT_HEIGHT } from './menuShots.js';
 import { wrapNormalized } from './normalize.js';
+import { createSprayer } from './farmProps.js';
 
 // 시작 화면: 가운데에서 도는 내 드론, 색 고르기, 모드 카드.
-// 카드의 드론도 고른 색을 따라가도록, 색이 바뀔 때마다 카드 네 장의 드론을 다시 그린다.
+// 카드의 드론도 고른 색을 따라가도록, 색이 바뀔 때마다 카드의 드론을 모두 다시 그린다.
 
 function setLights(scene) {
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 2.4));
@@ -58,7 +59,8 @@ export function createMenu({ assetUrl, unlocks }) {
     const cardScene = new THREE.Scene();
     const cardSun = setLights(cardScene);
     box.position.y = -1.08;
-    cardDrone.group.add(box);
+    const sprayer = createSprayer();
+    cardDrone.group.add(box, sprayer);
     cardDrone.spinRotors(0.9, 0.01); // 날아가는 중이므로 프로펠러 잔상을 켠다
     cardScene.add(cardDrone.group);
     const cards = [...screen.querySelectorAll('.card-drone')].map((el) => {
@@ -78,6 +80,7 @@ export function createMenu({ assetUrl, unlocks }) {
         cardDrone.group.rotation.set(...shot.drone.rotation);
         cardTurret.visible = !!shot.drone.turret;
         box.visible = !!shot.drone.carrying;
+        sprayer.visible = !!shot.drone.sprayer;
         cardSun.color.set(shot.sun);
         renderer.render(cardScene, camera);
         ctx.clearRect(0, 0, SHOT_WIDTH, SHOT_HEIGHT);

@@ -8,6 +8,7 @@ import { createRotorSound, isSoundOn } from './sound.js';
 import { createGamepadControl } from './gamepad.js';
 import { createCombatArena } from './combat.js';
 import { createBlockCodingMode } from './blockcode.js';
+import { createFarmMode } from './farm.js';
 import { buildCityMap } from './city.js';
 import { loadTrainingTerrain } from './terrain.js';
 import { wrapNormalized, wrapRescaled } from './normalize.js';
@@ -61,6 +62,8 @@ const state = {
   pad: null, // 게임패드 입력(연결 시에만 채워짐)
   fire: false,
   combatMode: false,
+  limits: null, // 모드가 정한 최고 속도(없으면 DRONE_STATS)
+  returnsHome: false, // 방전되면 멈추는 대신 출발지로 돌아가는 모드인지
   programInput: null, // 블록 프로그램이 조종 중이면 이 값이 수동 입력을 대신한다
   hp: 100,
   hpMax: 100,
@@ -81,8 +84,13 @@ const padStatusEl = document.getElementById('padStatus');
 const btnPadStart = document.getElementById('btnPadStart');
 const btnPad = document.getElementById('btnPad');
 const hintEl = document.getElementById('hint');
-const KEYBOARD_HINT = hintEl.textContent;
+let actionName = '발사'; // 발사 버튼이 하는 일(농사 모드에서는 뿌리기)
 let padStatusTimer = null;
+function showHint() {
+  hintEl.textContent = state.padConnected
+    ? `왼쪽 스틱: 상승·하강 / 회전 · 오른쪽 스틱: 이동 · A(×), R1, R2: ${actionName}`
+    : `PC 키보드: WASD 이동 · Q/E 회전 · Space/Shift 상승·하강 · F ${actionName} (화면 스틱 / 블루투스 컨트롤러도 사용 가능)`;
+}
 
 const controller = createGamepadControl({
   notify(text, good) {
@@ -97,9 +105,8 @@ const controller = createGamepadControl({
     btnPadStart.querySelector('span').textContent = label;
     for (const btn of [btnPadStart, btnPad]) btn.classList.toggle('connected', connected);
     document.body.classList.toggle('pad-active', connected);
-    hintEl.textContent = connected
-      ? '왼쪽 스틱: 상승·하강 / 회전 · 오른쪽 스틱: 이동 · A(×), R1, R2: 발사'
-      : KEYBOARD_HINT;
+    state.padConnected = connected;
+    showHint();
   },
 });
 for (const btn of [btnPadStart, btnPad]) btn.addEventListener('click', () => controller.openCheck());
@@ -114,6 +121,7 @@ window.addEventListener('keyup', (e) => { state.keys[e.code] = false; });
 document.getElementById('btnModeTraining').addEventListener('click', () => startGame('training'));
 document.getElementById('btnModeCoding').addEventListener('click', () => startGame('coding'));
 document.getElementById('btnModeCity').addEventListener('click', () => startGame('city'));
+document.getElementById('btnModeFarm').addEventListener('click', () => startGame('farm'));
 document.getElementById('btnMenu').addEventListener('click', () => location.reload());
 
 const btnModeCombat = document.getElementById('btnModeCombat');
@@ -239,6 +247,9 @@ function startGame(mode) {
     saveUnlock('combat');
     droneReady.then(() => droneModel?.mountTurret()).catch((err) => console.warn('포탑 로드 실패', err));
   }
+
+  // 드론 뒤에서 따라가는 시점의 위치(드론 기준). 모드에 따라 바뀐다
+  const cameraOffset = new THREE.Vector3(0, 6, -18);
 
   // ---- 충돌 판정 (건물/지형/바닥 박스) ----
   const collisionBoxes = [];
@@ -663,9 +674,23 @@ function startGame(mode) {
     });
   }
 
-  // 이전 플레이에서 해금한 장비는 바로 장착된 상태로 시작
-  if (unlocks.camera) unlockCameraFeature();
-  if (unlocks.turret) equipTurret();
+  // ---- 농사 드론 모드 ----
+  async function buildFarmMode() {
+    actionName = '뿌리기 켜기·끄기';
+    showHint();
+    if (fpvPlaceholder) fpvPlaceholder.hidden = true;
+    const farm = await createFarmMode({
+      scene, camera, cameraOffset, drone, droneVisual, state, collisionBoxes, assetUrl, setMissionText, DRONE_RADIUS,
+    });
+    updateMissions = farm.update;
+  }
+
+  // 이전 플레이에서 해금한 장비는 바로 장착된 상태로 시작.
+  // 농사 드론은 살포기를 달고, 조종기 화면에는 카메라 대신 밭 지도를 띄운다
+  if (mode !== 'farm') {
+    if (unlocks.camera) unlockCameraFeature();
+    if (unlocks.turret) equipTurret();
+  }
 
   if (mode === 'training') {
     buildTrainingField();
@@ -673,6 +698,8 @@ function startGame(mode) {
     buildCombatMode();
   } else if (mode === 'coding') {
     buildBlockCodingMode();
+  } else if (mode === 'farm') {
+    buildFarmMode().catch((err) => console.error('농장 로드 실패', err));
   } else {
     buildModularCity();
   }
@@ -776,6 +803,7 @@ function startGame(mode) {
 
   function updateDrone(dt) {
     if (state.crashed) return;
+    const { maxSpeed, vertSpeed, yawSpeed } = state.limits || DRONE_STATS;
 
     const { throttle, yawInput, pitchInput, rollInput } = readInput();
     const isMoving = throttle !== 0 || yawInput !== 0 || pitchInput !== 0 || rollInput !== 0;
@@ -784,7 +812,7 @@ function startGame(mode) {
     // 손으로 조종할 때는 관성이 느껴지게 부드럽게 따라간다
     const programmed = !!state.programInput;
     yawRate = programmed ? yawInput : THREE.MathUtils.damp(yawRate, yawInput, 10, dt);
-    state.yaw -= yawRate * DRONE_STATS.yawSpeed * dt;
+    state.yaw -= yawRate * yawSpeed * dt;
 
     const forward = new THREE.Vector3(Math.sin(state.yaw), 0, Math.cos(state.yaw));
     // 카메라가 드론 "뒤"에서 forward 방향을 바라보므로, 화면상 오른쪽은
@@ -792,11 +820,11 @@ function startGame(mode) {
     const right = new THREE.Vector3(-Math.cos(state.yaw), 0, Math.sin(state.yaw));
 
     const desired = new THREE.Vector3();
-    desired.addScaledVector(forward, pitchInput * DRONE_STATS.maxSpeed);
-    desired.addScaledVector(right, rollInput * DRONE_STATS.maxSpeed);
-    desired.y = throttle * DRONE_STATS.vertSpeed;
+    desired.addScaledVector(forward, pitchInput * maxSpeed);
+    desired.addScaledVector(right, rollInput * maxSpeed);
+    desired.y = throttle * vertSpeed;
 
-    const lag = desired.clone().sub(state.velocity).divideScalar(DRONE_STATS.maxSpeed);
+    const lag = desired.clone().sub(state.velocity).divideScalar(maxSpeed);
     if (programmed) {
       state.velocity.lerp(desired, Math.min(1, DRONE_STATS.accel * dt));
       if (!isMoving) state.velocity.multiplyScalar(Math.max(0, 1 - DRONE_STATS.damping * dt));
@@ -831,8 +859,8 @@ function startGame(mode) {
     if (isMoving && state.battery > 0) {
       state.battery = Math.max(0, state.battery - DRONE_STATS.batteryDrainPerSec * dt);
     }
-    // 전투 모드에서는 방전 시 멈추지 않고 정비소로 귀환시킨다(전투 모듈이 처리)
-    if (state.battery <= 0 && !state.combatMode) {
+    // 전투·농사 모드에서는 방전 시 멈추지 않고 출발지로 귀환시킨다(각 모듈이 처리)
+    if (state.battery <= 0 && !state.combatMode && !state.returnsHome) {
       state.crashed = true;
     }
 
@@ -883,8 +911,7 @@ function startGame(mode) {
 
   function updateCamera(dt) {
     // 드론이 바라보는 방향(forward)의 반대쪽, 즉 "뒤"에 카메라를 둬야 추격 시점이 된다.
-    const camOffset = new THREE.Vector3(0, 6, -18).applyAxisAngle(CAM_UP_AXIS, state.yaw);
-    desiredCamPos.copy(drone.position).add(camOffset);
+    desiredCamPos.copy(cameraOffset).applyAxisAngle(CAM_UP_AXIS, state.yaw).add(drone.position);
     camera.position.lerp(desiredCamPos, Math.min(1, 6 * dt));
     camLookTarget.copy(drone.position).add(new THREE.Vector3(0, 1, 0));
     camera.lookAt(camLookTarget);
@@ -908,9 +935,10 @@ function startGame(mode) {
     renderer.render(scene, camera);
     // 조종기 화면은 작으므로 두 프레임에 한 번만 그려 부담을 줄인다
     frameCount += 1;
-    if (state.cameraUnlocked && frameCount % 2 === 0) fpvRenderer.render(scene, fpvCamera);
+    if (cameraActivated && frameCount % 2 === 0) fpvRenderer.render(scene, fpvCamera);
   }
   animate();
+  if (import.meta.env.DEV) window.sim = { drone, state, renderer, scene }; // 개발 서버에서만: 자동 점검용
 
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;

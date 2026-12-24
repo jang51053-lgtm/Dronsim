@@ -146,6 +146,7 @@ html, body {
   object-position: 78% 50%; /* 카드가 좁아져도 드론이 잘리지 않게 */
 }
 #btnModeCombat .card-art > * { object-position: 32% 50%; }
+#btnModeFarm .card-art > * { object-position: 48% 50%; }
 .card-drone {
   opacity: 0;
   transition: opacity 0.3s, transform 0.25s ease-out;
@@ -192,10 +193,10 @@ html, body {
   color: #fff;
 }
 
-/* 좁은 화면(폰 세로): 카드를 옆으로 밀어서 고른다 */
-@media (max-width: 620px) {
+/* 좁은 화면(폰·태블릿 세로): 카드를 옆으로 밀어서 고른다 */
+@media (max-width: 900px) and (orientation: portrait), (max-width: 620px) {
   .mode-cards {
-    grid-auto-columns: 44%;
+    grid-auto-columns: clamp(150px, 28%, 230px);
     width: calc(100% + 48px);
     margin: 0 -24px;
     padding: 4px 24px 8px;
@@ -899,8 +900,8 @@ body.pad-active #btnFire { display: none; }
 body.pad-active .rc-body { pointer-events: none; }
 body.pad-active #hint { bottom: calc(min(24vh, 190px) + env(safe-area-inset-bottom, 0px) + 6px); }
 /* 카메라를 해금하기 전에는 보여 줄 화면이 없으니 통째로 비운다 */
-body.pad-active .rc-center:has(#fpvCanvas[hidden]) { display: none; }
-body.pad-active:has(#fpvCanvas[hidden]) #hint { bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); }
+body.pad-active:not(.farm-mode) .rc-center:has(#fpvCanvas[hidden]) { display: none; }
+body.pad-active:not(.farm-mode):has(#fpvCanvas[hidden]) #hint { bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); }
 
 /* 세로 태블릿: 미션 안내가 왼쪽 HUD와 오른쪽 버튼 사이에 들어가게 좁힌다 */
 @media (min-width: 600px) and (max-width: 900px) {
@@ -908,4 +909,103 @@ body.pad-active:has(#fpvCanvas[hidden]) #hint { bottom: calc(env(safe-area-inset
     left: calc(50% + 72px);
     max-width: calc(100% - 370px);
   }
+}
+
+/* ---- 농사 드론 ---- */
+#hudFarm { display: none; flex-direction: column; gap: 8px; }
+body.farm-mode #hudFarm { display: flex; }
+body.farm-mode .hud-altitude { display: none; }
+.hud-fill.tank { background: #38a3e0; }
+.hud-fill.cover { width: 0; background: #6cc04a; }
+#heightValue { font-size: 14px; color: #ffb07a; }
+#heightValue.good { color: #b6f59a; }
+
+#farmMap { display: none; }
+body.farm-mode #farmMap { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+
+body.farm-mode #btnFire {
+  background: #1f86c9;
+  box-shadow: inset 0 -4px 7px rgba(0, 40, 80, 0.45), 0 0 0 3px #131518, 0 0 0 5px #7c838c, 0 5px 10px 4px rgba(0,0,0,0.45);
+}
+body.farm-mode #btnFire[aria-pressed="true"] {
+  background: #2f9e44;
+  box-shadow: inset 0 3px 8px rgba(0, 50, 10, 0.6), 0 0 0 3px #131518, 0 0 0 6px #b6f59a;
+}
+
+#btnFarmDone {
+  margin-top: 8px;
+  padding: 9px 22px;
+  border: 0;
+  border-radius: 8px;
+  background: #ffb300;
+  color: #2b1d00;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  pointer-events: auto;
+}
+#btnFarmDone[hidden] { display: none; }
+
+#farmPanel {
+  position: absolute;
+  z-index: 25;
+  top: 46%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: 22px 24px 24px;
+  border-radius: 16px;
+  background: #fffdf6;
+  color: #26331f;
+  box-shadow: 0 18px 50px rgba(20, 40, 10, 0.4);
+  touch-action: pan-y;
+  word-break: keep-all;
+}
+#farmPanel[hidden] { display: none; }
+#farmPanel h2 { margin: 0 0 14px; font-size: 22px; }
+#farmPanel p { margin: 0 0 14px; font-size: 17px; line-height: 1.55; }
+#farmPanel button {
+  min-height: 48px;
+  padding: 10px 18px;
+  border: 2px solid #cfd8c2;
+  border-radius: 10px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+#farmPanel button:focus-visible { outline: 3px solid #ffb300; outline-offset: 2px; }
+#farmPanel button.farm-main { border-color: #2f8a3a; background: #2f8a3a; color: #fff; }
+#farmPanel button[hidden] { display: none; }
+.farm-fields { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+#farmPanel .farm-fields button { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 20px 8px; }
+.farm-stars { white-space: nowrap; }
+.farm-stars i { font-style: normal; font-size: 20px; color: #d3d6cb; }
+.farm-stars i.on { color: #f0a000; }
+.farm-choices { display: flex; gap: 12px; margin-bottom: 14px; }
+#farmPanel .farm-choices button { flex: 1; font-size: 20px; }
+#farmPanel .farm-choices button.right { border-color: #2f8a3a; background: #e2f4dc; }
+#farmPanel .farm-choices button.wrong { border-color: #d98a5b; background: #fbeadf; }
+#farmPanel .farm-reply:empty { display: none; }
+.farm-result { display: flex; flex-wrap: wrap; gap: 20px; margin-bottom: 18px; }
+.farm-result canvas { display: block; width: 230px; max-width: 100%; border-radius: 10px; }
+.farm-result > div:last-child { flex: 1 1 210px; }
+#farmPanel .farm-legend { display: flex; gap: 12px; margin: 8px 0 0; font-size: 13px; }
+.farm-legend i { display: inline-block; width: 11px; height: 11px; margin-right: 5px; border-radius: 3px; }
+.farm-facts { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0 0 14px; font-size: 16px; }
+.farm-facts dd { margin: 0; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.farm-goals { margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.8; color: #6b7463; }
+.farm-goals li::before { content: '★ '; color: #d3d6cb; }
+.farm-goals li.on { color: inherit; }
+.farm-goals li.on::before { color: #f0a000; }
+.farm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+@media (max-height: 480px) {
+  #farmPanel { top: 50%; padding: 16px 20px; }
+  .farm-result { margin-bottom: 10px; }
+  .farm-result canvas { width: 190px; }
 }

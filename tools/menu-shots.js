@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { buildCityMap } from '../src/city.js';
 import { loadTrainingTerrain } from '../src/terrain.js';
+import { buildFarmMap } from '../src/farmMap.js';
 import { wrapNormalized, wrapRescaled } from '../src/normalize.js';
 import { createDroneModel } from '../src/drone.js';
 import { MENU_SHOTS, SHOT_WIDTH, SHOT_HEIGHT } from '../src/menuShots.js';
@@ -125,6 +126,34 @@ const builders = {
         m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
         scene.add(m);
       }
+    }
+    await new Promise((r) => setTimeout(r, 2500));
+    return scene;
+  },
+  async farm() {
+    const scene = makeScene({ sky: DAY, fog: [0xb9e2ff, 120, 460], sun: 0xfff4e0, center: [0, 0, 30], range: 80 });
+    const farm = await buildFarmMap({ scene, assetUrl, collisionBoxes: [] });
+    // 이미 지나온 줄은 비료를 받아 초록색이다
+    const [field] = farm.fields;
+    for (let r = 0; r < field.rows; r++) {
+      for (let c = 0; c < field.cols; c++) {
+        const x = field.minX + (c + 0.5) * 0.5;
+        const z = field.minZ + (r + 0.5) * 0.5;
+        if (x > 4 || (x > 0 && z < 30.6)) field.feedCell(r * field.cols + c, 1);
+      }
+    }
+    const drop = new THREE.MeshBasicMaterial({ color: 0xeaf7ff, transparent: true, opacity: 0.6 });
+    const dropShape = new THREE.SphereGeometry(0.024, 8, 6);
+    for (let i = 0; i < 1100; i++) {
+      const t = Math.random();
+      const side = (Math.floor(Math.random() * 4) - 1.5) / 1.5;
+      const m = new THREE.Mesh(dropShape, drop);
+      m.position.set(
+        2 + side * (1.15 + t * 0.5) + (Math.random() - 0.5) * 1.3 * t,
+        3.05 - t * 2.3,
+        29.62 - t * 0.5 + (Math.random() - 0.5) * 0.9 * t
+      );
+      scene.add(m);
     }
     await new Promise((r) => setTimeout(r, 2500));
     return scene;

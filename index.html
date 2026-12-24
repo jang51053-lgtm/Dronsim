@@ -59,6 +59,16 @@
             <span>도시를 날며 택배 나르기</span>
           </span>
         </button>
+        <button id="btnModeFarm" class="mode-card">
+          <span class="card-art">
+            <img src="/assets/menu/farm.webp" alt="" width="720" height="640" />
+            <canvas class="card-drone" data-shot="farm"></canvas>
+          </span>
+          <span class="card-text">
+            <strong>농사 드론</strong>
+            <span>밭에 비료를 고르게 뿌리기</span>
+          </span>
+        </button>
         <button id="btnModeCombat" class="mode-card locked">
           <span class="card-art">
             <img src="/assets/menu/combat.webp" alt="" width="720" height="640" />
@@ -127,7 +137,10 @@
     <div id="missionPanel" hidden>
       <div id="missionTitle">미션</div>
       <div id="missionDesc">-</div>
+      <button id="btnFarmDone" type="button" hidden>마치기</button>
     </div>
+
+    <div id="farmPanel" role="dialog" aria-label="농사 드론 안내" hidden></div>
 
     <div id="hud">
       <div class="hud-bar">
@@ -135,7 +148,7 @@
         <div class="hud-meter"><div id="batteryFill" class="hud-fill battery"></div></div>
         <span id="batteryPercent" class="hud-value">100%</span>
       </div>
-      <div class="hud-bar">
+      <div class="hud-bar hud-altitude">
         <span class="hud-label">고도</span>
         <div class="hud-meter"><div id="altitudeFill" class="hud-fill altitude"></div></div>
       </div>
@@ -148,6 +161,22 @@
         <div class="hud-bar">
           <span class="hud-label">탄약</span>
           <span id="ammoValue" class="hud-value ammo">0</span>
+        </div>
+      </div>
+      <div id="hudFarm">
+        <div class="hud-bar">
+          <span class="hud-label">물통</span>
+          <div class="hud-meter"><div id="tankFill" class="hud-fill tank"></div></div>
+          <span id="tankValue" class="hud-value">100%</span>
+        </div>
+        <div class="hud-bar">
+          <span class="hud-label">채운 밭</span>
+          <div class="hud-meter"><div id="coverFill" class="hud-fill cover"></div></div>
+          <span id="coverValue" class="hud-value">0%</span>
+        </div>
+        <div class="hud-bar">
+          <span class="hud-label">높이</span>
+          <span id="heightValue" class="hud-value"></span>
         </div>
       </div>
       <div id="speedReadout">0 km/h</div>
@@ -191,6 +220,7 @@
             <div class="rc-screen">
               <div id="fpvScreen">
                 <canvas id="fpvCanvas" hidden></canvas>
+                <canvas id="farmMap" role="img" aria-label="위에서 본 밭 지도"></canvas>
                 <span class="fpv-placeholder">카메라 미장착</span>
               </div>
             </div>
