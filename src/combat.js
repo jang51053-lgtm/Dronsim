@@ -53,7 +53,9 @@ function padTexture(draw) {
   ctx.arc(128, 128, 120, 0, Math.PI * 2);
   ctx.fill();
   draw(ctx);
-  return new THREE.CanvasTexture(canvas);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
 
 export async function createCombatArena(ctx) {

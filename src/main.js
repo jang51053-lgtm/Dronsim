@@ -6,7 +6,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { Joystick } from './joystick.js';
 import { createCombatArena } from './combat.js';
 import { createBlockCodingMode } from './blockcode.js';
-import { createCityTraffic } from './traffic.js';
+import { buildCityMap } from './city.js';
+import { loadTrainingTerrain } from './terrain.js';
 
 // ---- 드론 스탯 (균형형 기본기, PRD 3.1) ----
 const DRONE_STATS = {
@@ -170,15 +171,17 @@ function startGame(mode) {
 
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
   scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+  // 환경광이 강하면 모든 면이 하얗게 떠서, 줄이고 햇빛 비중을 높인다
+  scene.environmentIntensity = 0.32;
   pmremGenerator.dispose();
 
   const camera = new THREE.PerspectiveCamera(78, window.innerWidth / window.innerHeight, 0.1, 2000);
   camera.position.set(0, 6, -16);
 
-  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x445566, 0.9);
+  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x667766, 0.7);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(0xffffff, 1.2);
+  const sunLight = new THREE.DirectionalLight(0xfff4e0, 2.4);
   sunLight.position.set(30, 50, 20);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
@@ -187,7 +190,7 @@ function startGame(mode) {
   sunLight.shadow.camera.top = 60;
   sunLight.shadow.camera.bottom = -60;
   sunLight.shadow.camera.far = 150;
-  scene.add(sunLight);
+  scene.add(sunLight, sunLight.target);
 
   // ---- 드론 ----
   const drone = new THREE.Group();
@@ -351,32 +354,6 @@ function startGame(mode) {
     }
   }
 
-  // 블렌더로 만든 저폴리 대지 (훈련장·코딩 비행 공용).
-  // 로드 전에도 비행할 수 있도록 단색 평면을 먼저 깔고, 도착하면 교체한다.
-  function loadTrainingTerrain() {
-    const placeholder = new THREE.Mesh(
-      new THREE.PlaneGeometry(680, 680),
-      new THREE.MeshStandardMaterial({ color: 0x4caf50 })
-    );
-    placeholder.rotation.x = -Math.PI / 2;
-    placeholder.receiveShadow = true;
-    scene.add(placeholder);
-
-    new GLTFLoader().load(
-      assetUrl('assets/terrain/training-field.glb'),
-      (gltf) => {
-        const terrain = gltf.scene;
-        terrain.traverse((c) => { if (c.isMesh) c.receiveShadow = true; });
-        scene.add(terrain);
-        scene.remove(placeholder);
-        placeholder.geometry.dispose();
-        placeholder.material.dispose();
-      },
-      undefined,
-      (err) => console.warn('대지 로드 실패, 단색 평면을 유지합니다', err)
-    );
-  }
-
   // ---- 미션 (훈련장 모드 전용) ----
   const missionPanel = document.getElementById('missionPanel');
   const missionTitleEl = document.getElementById('missionTitle');
@@ -390,7 +367,7 @@ function startGame(mode) {
 
   function buildTrainingField() {
     // 실제 드론 교본처럼 착륙 상태에서 이륙 -> 링 통과 -> 지정 착륙
-    loadTrainingTerrain();
+    loadTrainingTerrain(scene, assetUrl);
 
     // 바닥을 하나의 충돌 박스로 등록 (드론 반경만큼 위에서 멈춤).
     // 지형의 비행 구역은 평탄하게 만들어 뒀으므로 평면 판정으로 충분하다.
@@ -416,7 +393,7 @@ function startGame(mode) {
     const ringRadius = 2.4; // 좁게 만들어서 정밀 조작이 필요하도록
 
     const ringMaterials = {
-      pending: new THREE.MeshStandardMaterial({ color: 0x89c4f4, transparent: true, opacity: 0.45 }),
+      pending: new THREE.MeshStandardMaterial({ color: 0xbfe3ff, emissive: 0x5aa9e6, emissiveIntensity: 0.5, transparent: true, opacity: 0.7 }),
       active: new THREE.MeshStandardMaterial({ color: 0xffa726, emissive: 0xff8f00, emissiveIntensity: 0.6 }),
       cleared: new THREE.MeshStandardMaterial({ color: 0x4caf50, emissive: 0x2e7d32, emissiveIntensity: 0.3 }),
     };
@@ -457,6 +434,7 @@ function startGame(mode) {
     ctx.textBaseline = 'middle';
     ctx.fillText('H', 128, 138);
     const padTexture = new THREE.CanvasTexture(padCanvas);
+    padTexture.colorSpace = THREE.SRGBColorSpace;
 
     const padMesh = new THREE.Mesh(
       new THREE.CircleGeometry(padRadius, 32),
@@ -555,117 +533,21 @@ function startGame(mode) {
   }
 
   async function buildModularCity() {
-    const cityUrl = (f) => assetUrl(`assets/city/${f}`);
-    const loader = new GLTFLoader();
-    const load = (file) => loader.loadAsync(cityUrl(file)).then((gltf) => gltf.scene);
-
-    let [
-      big, brown, green, redCorner, red, pizzaCorner, greenhouse, roadBits,
-      tree, bench, trafficLight, mailbox, trashCan, fireHydrant, busStop, planter,
-      atm, billboard, dumpster, flowerPot, manholeCover, powerBox, stopSign, cone,
-      fence, fenceEnd, fencePiece,
-      car, van, bus, motorcycle, pickupTruck, suv, policeCar,
-      box,
-    ] = await Promise.all([
-      load('big-building.glb'), load('brown-building.glb'), load('building-green.glb'),
-      load('building-red-corner.glb'), load('building-red.glb'), load('pizza-corner.glb'), load('greenhouse.glb'), load('road-bits.glb'),
-      load('tree.glb'), load('bench.glb'), load('traffic-light.glb'), load('mailbox.glb'),
-      load('trash-can.glb'), load('fire-hydrant.glb'), load('bus-stop.glb'), load('planter.glb'),
-      load('atm.glb'), load('billboard.glb'), load('dumpster.glb'), load('flower-pot.glb'),
-      load('manhole-cover.glb'), load('power-box.glb'), load('stop-sign.glb'), load('cone.glb'),
-      load('fence.glb'), load('fence-end.glb'), load('fence-piece.glb'),
-      load('car.glb'), load('van.glb'), load('bus.glb'), load('motorcycle.glb'),
-      load('pickup-truck.glb'), load('suv.glb'), load('police-car.glb'),
-      loader.loadAsync(assetUrl('assets/addon/box.glb')).then((g) => g.scene),
-    ]).catch((err) => {
+    let city;
+    let box;
+    try {
+      [city, box] = await Promise.all([
+        buildCityMap({ scene, assetUrl, collisionBoxes, wrapNormalized, wrapRescaled }),
+        new GLTFLoader().loadAsync(assetUrl('assets/addon/box.glb')).then((g) => wrapNormalized(g.scene, 0.8, 'y')),
+      ]);
+    } catch (err) {
       console.error('도시 에셋 로드 실패', err);
-      return [];
-    });
-
-    if (!big) return; // 로드 실패 시 빈 도시로 두지 않고 중단 (콘솔에 에러 출력됨)
-
-    // ---- 건물 (스카이라인용으로 높이를 다양하게) ----
-    const buildingDefs = [
-      { obj: big, height: 34 },
-      { obj: brown, height: 16 },
-      { obj: green, height: 20 },
-      { obj: redCorner, height: 18 },
-      { obj: red, height: 14 },
-      { obj: pizzaCorner, height: 6 },
-      { obj: greenhouse, height: 8 },
-    ];
-    for (const def of buildingDefs) def.obj = wrapNormalized(def.obj, def.height, 'y');
-
-    // ---- 도로 타일: road_straight 기준으로 스케일을 정하고 세트 전체에 동일 적용 ----
-    const TILE_LENGTH = 14;
-    const rawStraight = roadBits.getObjectByName('road_straight');
-    const rawBox = new THREE.Box3().setFromObject(rawStraight);
-    const rawSize = rawBox.getSize(new THREE.Vector3());
-    const rawMax = Math.max(rawSize.x, rawSize.z);
-    const roadScale = rawMax > 1e-6 ? TILE_LENGTH / rawMax : 1;
-
-    const roadNames = ['road_straight', 'road_junction', 'road_corner', 'road_tsplit', 'road_straight_crossing', 'road_corner_curved'];
-    const roadTemplates = {};
-    for (const name of roadNames) {
-      const src = roadBits.getObjectByName(name);
-      if (!src) continue;
-      roadTemplates[name] = wrapRescaled(src.clone(true), roadScale);
+      return;
     }
-    const straightSize = new THREE.Box3().setFromObject(roadTemplates.road_straight).getSize(new THREE.Vector3());
-    const ROAD_WIDTH = Math.min(straightSize.x, straightSize.z);
-    const straightAxisIsX = straightSize.x >= straightSize.z; // 기본 방향이 X축인지
-
-    // ---- 소품/차량 정규화 (사람 눈에 자연스러운 높이로) ----
-    tree = wrapNormalized(tree, 7, 'y');
-    bench = wrapNormalized(bench, 1, 'y');
-    trafficLight = wrapNormalized(trafficLight, 4.5, 'y');
-    mailbox = wrapNormalized(mailbox, 1.2, 'y');
-    trashCan = wrapNormalized(trashCan, 1, 'y');
-    fireHydrant = wrapNormalized(fireHydrant, 0.8, 'y');
-    busStop = wrapNormalized(busStop, 2.6, 'y');
-    planter = wrapNormalized(planter, 0.9, 'y');
-    atm = wrapNormalized(atm, 1.6, 'y');
-    billboard = wrapNormalized(billboard, 5, 'y');
-    dumpster = wrapNormalized(dumpster, 1.3, 'y');
-    flowerPot = wrapNormalized(flowerPot, 0.7, 'y');
-    manholeCover = wrapNormalized(manholeCover, 0.7, 'xz');
-    powerBox = wrapNormalized(powerBox, 1.1, 'y');
-    stopSign = wrapNormalized(stopSign, 2.2, 'y');
-    cone = wrapNormalized(cone, 0.7, 'y');
-    fence = wrapNormalized(fence, 1.2, 'y');
-    fenceEnd = wrapNormalized(fenceEnd, 1.2, 'y');
-    fencePiece = wrapNormalized(fencePiece, 1.2, 'y');
-    car = wrapNormalized(car, 1.5, 'y');
-    van = wrapNormalized(van, 2, 'y');
-    bus = wrapNormalized(bus, 3, 'y');
-    motorcycle = wrapNormalized(motorcycle, 1.2, 'y');
-    pickupTruck = wrapNormalized(pickupTruck, 1.8, 'y');
-    suv = wrapNormalized(suv, 1.9, 'y');
-    policeCar = wrapNormalized(policeCar, 1.5, 'y');
-    box = wrapNormalized(box, 0.8, 'y');
-
-    const propTemplates = [
-      tree, bench, trafficLight, mailbox, trashCan, fireHydrant, busStop, planter,
-      atm, dumpster, flowerPot, manholeCover, powerBox, stopSign, cone,
-    ];
-    const vehicleTemplates = [car, van, bus, motorcycle, pickupTruck, suv, policeCar];
-    const fenceTemplates = [fence, fenceEnd, fencePiece];
-
-    // ---- 지면 ----
-    const CITY_EXTENT = 260;
-    const groundMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(CITY_EXTENT, CITY_EXTENT),
-      new THREE.MeshStandardMaterial({ color: 0x6b6f76 })
-    );
-    groundMesh.rotation.x = -Math.PI / 2;
-    groundMesh.receiveShadow = true;
-    scene.add(groundMesh);
-    collisionBoxes.push(new THREE.Box3(
-      new THREE.Vector3(-CITY_EXTENT, -20, -CITY_EXTENT),
-      new THREE.Vector3(CITY_EXTENT, 0, CITY_EXTENT)
-    ));
+    const { station: stationCenter, plazas: plazaBlocks, traffic } = city;
 
     // ---- 충전 스테이션 표시(바닥 패드) ----
+    const CHARGE_PAD_RADIUS = 6;
     const chargeCanvas = document.createElement('canvas');
     chargeCanvas.width = 256;
     chargeCanvas.height = 256;
@@ -688,183 +570,23 @@ function startGame(mode) {
     chargeCtx.closePath();
     chargeCtx.fill();
     const chargeTexture = new THREE.CanvasTexture(chargeCanvas);
-    const CHARGE_PAD_RADIUS = 6;
-
-    // ---- 도로/블록 격자 배치 ----
-    const BLOCKS = 5;
-    const CELL = 30;
-    const SPACING = CELL + ROAD_WIDTH;
-    const roadLineCount = BLOCKS + 1;
-    const roadPositions = [];
-    for (let i = 0; i < roadLineCount; i++) {
-      roadPositions.push((i - BLOCKS / 2) * SPACING);
-    }
-    const cityMin = roadPositions[0] - ROAD_WIDTH / 2;
-    const cityMax = roadPositions[roadPositions.length - 1] + ROAD_WIDTH / 2;
-
-    function isCrossing(pos) {
-      return roadPositions.some((p) => Math.abs(p - pos) < 0.01);
-    }
-
-    // 가로(고정 Z) 도로들
-    for (const z of roadPositions) {
-      for (let x = cityMin + TILE_LENGTH / 2; x < cityMax; x += TILE_LENGTH) {
-        const rotY = straightAxisIsX ? 0 : Math.PI / 2;
-        if (isCrossing(x)) {
-          placeInstance(roadTemplates.road_junction, x, z, 0.02, 0);
-        } else {
-          placeInstance(roadTemplates.road_straight, x, z, 0.02, rotY);
-        }
-      }
-    }
-    // 세로(고정 X) 도로들 (교차점은 이미 위에서 깔림)
-    for (const x of roadPositions) {
-      for (let z = cityMin + TILE_LENGTH / 2; z < cityMax; z += TILE_LENGTH) {
-        if (isCrossing(z)) continue;
-        const rotY = straightAxisIsX ? Math.PI / 2 : 0;
-        placeInstance(roadTemplates.road_straight, x, z, 0.02, rotY);
-      }
-    }
-
-    // 스테이션(출발지)과 광장(배송 지점) 주변은 비워야 시야와 동선이 막히지 않는다
-    const blockCenter = (bi, bj) => ({
-      x: (roadPositions[bi] + roadPositions[bi + 1]) / 2,
-      z: (roadPositions[bj] + roadPositions[bj + 1]) / 2,
-    });
-    const CLEAR_ZONES = [
-      { ...blockCenter(2, 0), r: 24 }, // 충전 스테이션
-      { ...blockCenter(1, 1), r: 18 }, // 광장 A
-      { ...blockCenter(3, 3), r: 18 }, // 광장 B
-    ];
-    const inClearZone = (x, z) => CLEAR_ZONES.some((c) => Math.hypot(x - c.x, z - c.z) < c.r);
-
-    // 도로를 따라 가로수와 가로등(신호등)을 일정 간격으로 세워 거리 느낌을 낸다
-    const SIDEWALK = ROAD_WIDTH * 0.5 + 3.2;
-    for (const z of roadPositions) {
-      for (let x = cityMin + 16; x < cityMax - 10; x += 26) {
-        if (isCrossing(x)) continue;
-        for (const side of [-1, 1]) {
-          const px = x + (Math.random() - 0.5) * 4;
-          const pz = z + side * SIDEWALK;
-          if (inClearZone(px, pz)) continue;
-          const tpl = Math.random() < 0.75 ? tree : trafficLight;
-          placeInstance(tpl, px, pz, 0, Math.random() * Math.PI * 2);
-        }
-      }
-    }
-    for (const x of roadPositions) {
-      for (let z = cityMin + 24; z < cityMax - 10; z += 30) {
-        if (isCrossing(z)) continue;
-        for (const side of [-1, 1]) {
-          const px = x + side * SIDEWALK;
-          const pz = z + (Math.random() - 0.5) * 4;
-          if (inClearZone(px, pz)) continue;
-          placeInstance(tree, px, pz, 0, Math.random() * Math.PI * 2);
-        }
-      }
-    }
-
-    // ---- 블록 채우기 (건물 + 소품), 광장/충전 스테이션 블록은 비워둠 ----
-    let buildingCounter = 0;
-    const plazaBlocks = [];
-    let stationCenter = null;
-    for (let bi = 0; bi < BLOCKS; bi++) {
-      for (let bj = 0; bj < BLOCKS; bj++) {
-        const cx = (roadPositions[bi] + roadPositions[bi + 1]) / 2;
-        const cz = (roadPositions[bj] + roadPositions[bj + 1]) / 2;
-        const isPlaza = (bi === 1 && bj === 1) || (bi === 3 && bj === 3);
-        const isStation = bi === 2 && bj === 0;
-
-        if (isStation) {
-          stationCenter = { x: cx, z: cz };
-          const chargeMesh = new THREE.Mesh(
-            new THREE.CircleGeometry(CHARGE_PAD_RADIUS, 32),
-            new THREE.MeshStandardMaterial({ map: chargeTexture })
-          );
-          chargeMesh.rotation.x = -Math.PI / 2;
-          chargeMesh.position.set(cx, 0.03, cz);
-          scene.add(chargeMesh);
-          continue;
-        }
-
-        if (isPlaza) {
-          plazaBlocks.push({ x: cx, z: cz });
-          for (let k = 0; k < 4; k++) {
-            const ang = (k / 4) * Math.PI * 2 + 0.3;
-            const px = cx + Math.cos(ang) * (CELL * 0.32);
-            const pz = cz + Math.sin(ang) * (CELL * 0.32);
-            placeInstance(propTemplates[k % propTemplates.length], px, pz, 0, Math.random() * Math.PI * 2);
-          }
-          // 광장 랜드마크용 빌보드
-          placeInstance(billboard, cx + CELL * 0.4, cz - CELL * 0.4, 0, Math.PI / 4);
-          continue;
-        }
-
-        const def = buildingDefs[buildingCounter % buildingDefs.length];
-        buildingCounter += 1;
-        const rotY = Math.round(Math.random() * 3) * (Math.PI / 2);
-        const offsetX = (Math.random() - 0.5) * CELL * 0.15;
-        const offsetZ = (Math.random() - 0.5) * CELL * 0.15;
-        const inst = placeInstance(def.obj, cx + offsetX, cz + offsetZ, 0, rotY);
-        inst.updateMatrixWorld(true);
-        const b = new THREE.Box3().setFromObject(inst);
-        if (!b.isEmpty()) collisionBoxes.push(b);
-
-        // 인도 쪽에 소품 (밀도를 높여서 더 풍부하게)
-        for (let p = 0; p < 4; p++) {
-          if (Math.random() < 0.7) {
-            const propTpl = propTemplates[Math.floor(Math.random() * propTemplates.length)];
-            const edgeX = cx + (Math.random() - 0.5) * CELL * 0.9;
-            const edgeZ = cz + (bj === 0 ? -1 : 1) * CELL * (0.4 + p * 0.08);
-            placeInstance(propTpl, edgeX, edgeZ, 0, Math.random() * Math.PI * 2);
-          }
-        }
-
-        // 블록 한쪽 변을 따라 울타리를 짧게 둘러서 시각적 밀도 추가
-        if (Math.random() < 0.35) {
-          const fenceCount = 3;
-          const fenceSpan = CELL * 0.55;
-          const fenceZ = cz + (bi === 0 ? -1 : 1) * CELL * 0.47;
-          for (let f = 0; f < fenceCount; f++) {
-            const t = (f / (fenceCount - 1)) - 0.5;
-            const tpl = f === 0 || f === fenceCount - 1 ? fenceTemplates[1] : fenceTemplates[0];
-            placeInstance(tpl, cx + t * fenceSpan, fenceZ, 0, Math.PI / 2);
-          }
-        }
-      }
-    }
-
-    // ---- 통행하는 차량과 행인 ----
-    let traffic = null;
-    createCityTraffic({
-      scene,
-      assetUrl,
-      roadPositions,
-      ROAD_WIDTH,
-      cityMin,
-      cityMax,
-      vehicleTemplates,
-    }).then((t) => { traffic = t; });
-
-    // 도로 옆 주차 차량 몇 대
-    for (let n = 0; n < 10; n++) {
-      const laneZ = roadPositions[1 + (n % (roadPositions.length - 2))];
-      const x = cityMin + TILE_LENGTH + Math.random() * (cityMax - cityMin - TILE_LENGTH * 2);
-      const offset = ROAD_WIDTH * 0.28;
-      placeInstance(
-        vehicleTemplates[n % vehicleTemplates.length],
-        x, laneZ + (n % 2 === 0 ? offset : -offset), 0,
-        straightAxisIsX ? 0 : Math.PI / 2
-      );
-    }
+    chargeTexture.colorSpace = THREE.SRGBColorSpace;
+    const chargeMesh = new THREE.Mesh(
+      new THREE.CircleGeometry(CHARGE_PAD_RADIUS, 32),
+      new THREE.MeshStandardMaterial({ map: chargeTexture })
+    );
+    chargeMesh.rotation.x = -Math.PI / 2;
+    chargeMesh.position.set(stationCenter.x, 0.03, stationCenter.z);
+    chargeMesh.receiveShadow = true;
+    scene.add(chargeMesh);
 
     // ---- 드론 스폰: 충전 스테이션(출발지)에 착륙한 상태로 시작 ----
     drone.position.set(stationCenter.x, DRONE_RADIUS, stationCenter.z);
     camera.position.set(stationCenter.x, DRONE_RADIUS + 4, stationCenter.z - 16);
 
     // ---- 배송 미션: 박스 그랩 -> 이동 -> 지정 지점에 놓기, 반복 ----
-    const routeA = plazaBlocks[0] || { x: 0, z: 0 };
-    const routeB = plazaBlocks[1] || { x: CELL, z: CELL };
+    const routeA = plazaBlocks[0];
+    const routeB = plazaBlocks[1];
     const deliveryRoutes = [
       { from: routeA, to: routeB },
       { from: routeB, to: routeA },
@@ -913,7 +635,7 @@ function startGame(mode) {
       worldBox.position.set(route.from.x, 0, route.from.z);
       worldBox.visible = true;
       carriedBox.visible = false;
-      dropoffPad.position.set(route.to.x, 0.03, route.to.z);
+      dropoffPad.position.set(route.to.x, 0.05, route.to.z);
       dropoffPad.visible = false;
       setMissionText(
         `배송 미션 (${state.deliveryCount}회 완료)`,
@@ -924,7 +646,7 @@ function startGame(mode) {
     missionPanel.hidden = false;
 
     updateMissions = (dt) => {
-      if (traffic) traffic.update(dt);
+      traffic.update(dt);
 
       pickupBeacon.rotation.y += dt;
       pickupBeacon.position.y = 6 + Math.sin(clock.elapsedTime * 2) * 0.4;
@@ -1178,6 +900,41 @@ function startGame(mode) {
     speedReadout.textContent = `${speedKmh.toFixed(0)} km/h`;
   }
 
+  // 드론과 카메라 사이를 건물이 가로막으면, 카메라를 옮기는 대신 가리는 부분을
+  // 근평면(near)으로 잘라낸다. 벽을 등지고 있어도 시점과 거리가 그대로라 조종하기 쉽다.
+  const CAM_NEAR = 0.1;
+  const camRay = new THREE.Ray();
+  const camHit = new THREE.Vector3();
+  const paddedBox = new THREE.Box3();
+  function cutAwayWalls() {
+    camRay.origin.copy(drone.position);
+    camRay.direction.copy(camera.position).sub(drone.position);
+    const distance = camRay.direction.length();
+    camRay.direction.normalize();
+    let clear = distance;
+    for (const box of collisionBoxes) {
+      paddedBox.copy(box).expandByScalar(0.3);
+      if (paddedBox.containsPoint(camRay.origin)) continue;
+      if (camRay.intersectBox(paddedBox, camHit)) {
+        clear = Math.min(clear, camHit.distanceTo(camRay.origin));
+      }
+    }
+    const near = clear < distance ? Math.max(CAM_NEAR, distance - clear) : CAM_NEAR;
+    if (near !== camera.near) {
+      camera.near = near;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  // 그림자를 그리는 범위(120m)가 드론을 따라다니게 한다. 매 프레임 움직이면
+  // 그림자 가장자리가 떨리므로 10m 단위로만 옮긴다.
+  function followSun() {
+    const x = Math.round(drone.position.x / 10) * 10;
+    const z = Math.round(drone.position.z / 10) * 10;
+    sunLight.target.position.set(x, 0, z);
+    sunLight.position.set(x + 30, 50, z + 20);
+  }
+
   function updateCamera(dt) {
     // 드론이 바라보는 방향(forward)의 반대쪽, 즉 "뒤"에 카메라를 둬야 추격 시점이 된다.
     const camOffset = new THREE.Vector3(0, 6, -18).applyAxisAngle(CAM_UP_AXIS, state.yaw);
@@ -1185,16 +942,21 @@ function startGame(mode) {
     camera.position.lerp(desiredCamPos, Math.min(1, 6 * dt));
     camLookTarget.copy(drone.position).add(new THREE.Vector3(0, 1, 0));
     camera.lookAt(camLookTarget);
+    cutAwayWalls();
   }
 
+  let frameCount = 0;
   function animate() {
     requestAnimationFrame(animate);
     const dt = Math.min(0.05, clock.getDelta());
     pollGamepad();
     updateDrone(dt);
     updateCamera(dt);
+    followSun();
     renderer.render(scene, camera);
-    if (state.cameraUnlocked) fpvRenderer.render(scene, fpvCamera);
+    // 조종기 화면은 작으므로 두 프레임에 한 번만 그려 부담을 줄인다
+    frameCount += 1;
+    if (state.cameraUnlocked && frameCount % 2 === 0) fpvRenderer.render(scene, fpvCamera);
   }
   animate();
 

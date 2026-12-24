@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { loadTrainingTerrain } from './terrain.js';
 
 // 코딩 비행(4단계): 블록을 조립해 드론을 자동 비행시키는 모드.
 // 블록이 만든 명령은 수동 조작과 같은 입력값(스로틀/요/피치/롤)으로 변환되어
@@ -132,26 +132,7 @@ export async function createBlockCodingMode(ctx) {
 
   // ---- 지형 (훈련장과 같은 저폴리 대지) ----
   const groundSize = 400;
-  const placeholderGround = new THREE.Mesh(
-    new THREE.PlaneGeometry(680, 680),
-    new THREE.MeshStandardMaterial({ color: 0x4caf50 })
-  );
-  placeholderGround.rotation.x = -Math.PI / 2;
-  placeholderGround.receiveShadow = true;
-  scene.add(placeholderGround);
-
-  new GLTFLoader().load(
-    assetUrl('assets/terrain/training-field.glb'),
-    (gltf) => {
-      gltf.scene.traverse((c) => { if (c.isMesh) c.receiveShadow = true; });
-      scene.add(gltf.scene);
-      scene.remove(placeholderGround);
-      placeholderGround.geometry.dispose();
-      placeholderGround.material.dispose();
-    },
-    undefined,
-    (err) => console.warn('대지 로드 실패, 단색 평면을 유지합니다', err)
-  );
+  loadTrainingTerrain(scene, assetUrl);
 
   // 비행 구역이 평탄하므로 충돌은 평면 판정으로 충분
   collisionBoxes.push(new THREE.Box3(
@@ -161,7 +142,7 @@ export async function createBlockCodingMode(ctx) {
 
   // ---- 링 코스 ----
   const ringMaterials = {
-    pending: new THREE.MeshStandardMaterial({ color: 0x89c4f4, transparent: true, opacity: 0.5 }),
+    pending: new THREE.MeshStandardMaterial({ color: 0xbfe3ff, emissive: 0x5aa9e6, emissiveIntensity: 0.5, transparent: true, opacity: 0.7 }),
     cleared: new THREE.MeshStandardMaterial({ color: 0x4caf50, emissive: 0x2e7d32, emissiveIntensity: 0.3 }),
   };
   const zAxis = new THREE.Vector3(0, 0, 1);
@@ -192,9 +173,11 @@ export async function createBlockCodingMode(ctx) {
   padCtx.textBaseline = 'middle';
   padCtx.fillText('H', 128, 138);
 
+  const padTexture = new THREE.CanvasTexture(padCanvas);
+  padTexture.colorSpace = THREE.SRGBColorSpace;
   const padMesh = new THREE.Mesh(
     new THREE.CircleGeometry(PAD_RADIUS, 32),
-    new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(padCanvas) })
+    new THREE.MeshStandardMaterial({ map: padTexture })
   );
   padMesh.rotation.x = -Math.PI / 2;
   padMesh.position.copy(PAD_CENTER).setY(0.03);

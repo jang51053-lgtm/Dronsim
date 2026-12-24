@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { DynamicInstances, mergeSkinned } from './instancing.js';
 
 // 도심에 생활감을 주는 통행 시스템: 차량은 도로를 따라 달리고, 행인은 인도를 걷는다.
 // 드론과 충돌 판정은 하지 않는다(장식 — 끼임 방지).
@@ -14,49 +15,39 @@ const WALKER_HEIGHT = 1.7;
 const randRange = ([lo, hi]) => lo + Math.random() * (hi - lo);
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
-// 진행 축에 맞춰 차량의 긴 축을 돌려놓는다
-function headingYaw(longAxisIsX, movingAxis, dir) {
-  let rot = movingAxis === 'x'
-    ? (longAxisIsX ? 0 : Math.PI / 2)
-    : (longAxisIsX ? Math.PI / 2 : 0);
-  if (dir < 0) rot += Math.PI;
-  return rot;
-}
+// 모든 모델은 앞이 +Z. 진행 방향을 보도록 돌린다.
+const headingYaw = (axis, dir) => (axis === 'x' ? dir * Math.PI / 2 : dir > 0 ? 0 : Math.PI);
 
 export async function createCityTraffic(ctx) {
   const {
-    scene, assetUrl, roadPositions, ROAD_WIDTH, cityMin, cityMax,
-    vehicleTemplates, walkerYawOffset = 0,
+    scene, assetUrl, lines, laneOffset, walkOffset, roadHalf, roadY, rangeMin, rangeMax, vehicleTemplates,
   } = ctx;
+  const innerLines = lines.slice(1, -1);
+  const span = rangeMax - rangeMin;
 
-  const span = cityMax - cityMin;
-  const laneOffset = ROAD_WIDTH * 0.22;
-  const sidewalkOffset = ROAD_WIDTH * 0.5 + 2.0;
-
-  // ---- 차량 ----
-  const cars = [];
-  const longAxisOf = new Map();
-  for (const tpl of vehicleTemplates) {
-    const size = new THREE.Box3().setFromObject(tpl).getSize(new THREE.Vector3());
-    longAxisOf.set(tpl, size.x >= size.z);
+  // ---- 차량: 차선마다 한 대씩 둬서 앞차를 뚫고 지나가는 일이 없게 한다 ----
+  const lanes = [];
+  for (const line of innerLines) {
+    for (const axis of ['x', 'z']) {
+      for (const dir of [1, -1]) lanes.push({ line, axis, dir });
+    }
   }
-
-  for (let i = 0; i < CAR_COUNT; i++) {
-    const tpl = pick(vehicleTemplates);
-    const movingAxis = i % 2 === 0 ? 'x' : 'z';
-    const dir = Math.random() < 0.5 ? 1 : -1;
-    // 교차로 라인은 피하고 중간 도로를 쓴다
-    const line = roadPositions[1 + Math.floor(Math.random() * (roadPositions.length - 2))];
-    const car = tpl.clone(true);
-    car.traverse((c) => { if (c.isMesh) c.castShadow = true; });
-    car.rotation.y = headingYaw(longAxisOf.get(tpl), movingAxis, dir);
-    const along = cityMin + Math.random() * span;
-    const cross = line - dir * laneOffset; // 진행 방향 기준 한쪽 차선
-    if (movingAxis === 'x') car.position.set(along, 0, cross);
-    else car.position.set(cross, 0, along);
-    scene.add(car);
-    cars.push({ obj: car, movingAxis, dir, speed: randRange(CAR_SPEED) });
-  }
+  const byTemplate = vehicleTemplates.map(() => []);
+  const cars = lanes.slice(0, CAR_COUNT).map(({ line, axis, dir }, i) => {
+    const car = {
+      axis,
+      dir,
+      along: rangeMin + Math.random() * span,
+      cross: axis === 'x' ? line + dir * laneOffset : line - dir * laneOffset, // 우측통행
+      speed: randRange(CAR_SPEED),
+    };
+    byTemplate[i % vehicleTemplates.length].push(car);
+    return car;
+  });
+  const fleets = vehicleTemplates
+    .map((tpl, i) => ({ tpl, cars: byTemplate[i] }))
+    .filter((f) => f.cars.length > 0)
+    .map((f) => ({ cars: f.cars, instances: new DynamicInstances(scene, f.tpl, f.cars.length) }));
 
   // ---- 행인 ----
   const walkers = [];
@@ -68,6 +59,7 @@ export async function createCityTraffic(ctx) {
     // 키를 사람 크기로 맞춘다
     const rawSize = new THREE.Box3().setFromObject(source).getSize(new THREE.Vector3());
     const scale = rawSize.y > 1e-6 ? WALKER_HEIGHT / rawSize.y : 1;
+    mergeSkinned(source); // 재질 조각들을 하나로 합쳐 드로우콜을 줄인다
 
     const walkClip = gltf.animations.find((a) => /walk/i.test(a.name)) || gltf.animations[0];
 
@@ -77,23 +69,24 @@ export async function createCityTraffic(ctx) {
       person.scale.setScalar(scale);
       person.traverse((c) => { if (c.isMesh) c.castShadow = true; });
 
-      const movingAxis = i % 2 === 0 ? 'x' : 'z';
+      const axis = i % 2 === 0 ? 'x' : 'z';
       const dir = Math.random() < 0.5 ? 1 : -1;
-      const line = roadPositions[1 + Math.floor(Math.random() * (roadPositions.length - 2))];
-      const cross = line + (Math.random() < 0.5 ? sidewalkOffset : -sidewalkOffset);
-      const along = cityMin + Math.random() * span;
-      if (movingAxis === 'x') person.position.set(along, 0, cross);
-      else person.position.set(cross, 0, along);
-
-      const wrapper = { obj: person, movingAxis, dir, speed: randRange(WALK_SPEED) };
-      person.rotation.y = headingYaw(false, movingAxis, dir) + walkerYawOffset;
+      const walker = {
+        obj: person,
+        axis,
+        dir,
+        along: rangeMin + Math.random() * span,
+        cross: pick(innerLines) + (Math.random() < 0.5 ? walkOffset : -walkOffset),
+        speed: randRange(WALK_SPEED),
+      };
+      person.rotation.y = headingYaw(axis, dir);
       scene.add(person);
-      walkers.push(wrapper);
+      walkers.push(walker);
 
       if (walkClip) {
         const mixer = new THREE.AnimationMixer(person);
         const action = mixer.clipAction(walkClip);
-        action.timeScale = wrapper.speed / 1.3; // 걷는 속도에 발 맞추기
+        action.timeScale = walker.speed / 1.3; // 걷는 속도에 발 맞추기
         action.time = Math.random() * walkClip.duration; // 모두 같은 포즈로 걷지 않게
         action.play();
         mixers.push(mixer);
@@ -103,33 +96,33 @@ export async function createCityTraffic(ctx) {
     console.warn('행인 에셋 로드 실패 — 차량만 통행합니다', err);
   }
 
-  function advance(entity, dt, turnAround) {
-    const axis = entity.movingAxis;
-    const pos = entity.obj.position;
-    const next = (axis === 'x' ? pos.x : pos.z) + entity.dir * entity.speed * dt;
-
-    if (next > cityMax || next < cityMin) {
-      if (turnAround) {
-        // 행인은 끝에서 돌아선다
-        entity.dir *= -1;
-        entity.obj.rotation.y += Math.PI;
-      } else {
-        // 차량은 반대편에서 다시 들어온다
-        const wrapped = next > cityMax ? cityMin : cityMax;
-        if (axis === 'x') pos.x = wrapped;
-        else pos.z = wrapped;
-        return;
-      }
-    }
-    if (axis === 'x') pos.x += entity.dir * entity.speed * dt;
-    else pos.z += entity.dir * entity.speed * dt;
-  }
+  const onRoad = (along) => lines.some((line) => Math.abs(along - line) < roadHalf);
 
   function update(dt) {
-    for (const car of cars) advance(car, dt, false);
-    for (const walker of walkers) advance(walker, dt, true);
+    for (const { cars: fleet, instances } of fleets) {
+      fleet.forEach((car, i) => {
+        car.along += car.dir * car.speed * dt;
+        // 도시 끝에 닿으면 반대편에서 다시 들어온다
+        if (car.along > rangeMax) car.along -= span;
+        else if (car.along < rangeMin) car.along += span;
+        const [x, z] = car.axis === 'x' ? [car.along, car.cross] : [car.cross, car.along];
+        instances.set(i, x, roadY, z, headingYaw(car.axis, car.dir));
+      });
+    }
+
+    for (const w of walkers) {
+      w.along += w.dir * w.speed * dt;
+      if ((w.along > rangeMax && w.dir > 0) || (w.along < rangeMin && w.dir < 0)) {
+        w.dir *= -1; // 끝에서 돌아선다
+        w.obj.rotation.y = headingYaw(w.axis, w.dir);
+      }
+      const y = onRoad(w.along) ? roadY : 0; // 길을 건널 때는 연석 아래로 내려선다
+      if (w.axis === 'x') w.obj.position.set(w.along, y, w.cross);
+      else w.obj.position.set(w.cross, y, w.along);
+    }
     for (const mixer of mixers) mixer.update(dt);
   }
+  update(0);
 
   return { update, carCount: cars.length, walkerCount: walkers.length };
 }
