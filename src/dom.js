@@ -4,3 +4,6 @@ export function el(tag, props = {}, ...children) {
   node.append(...children);
   return node;
 }
+
+// 숫자 뒤의 '이에요/예요'. 2·4·5·9로 끝나면 받침이 없다
+export const isNumber = (n) => ([2, 4, 5, 9].includes(n % 10) ? '예요' : '이에요');

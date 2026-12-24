@@ -1,61 +1,26 @@
 import { el } from './dom.js';
+import { createLessonView } from './showLessons.js';
+import { MISSING, MISSIONS, sceneOf } from './showMissions.js';
 import { createShowStage } from './showStage.js';
 import {
   COLORS, COLS, DRONES, GAP, MAX_SCENES, ROWS, SAFE_DISTANCE, SAFE_SPEED, TEMPLATES, WAIT_ROWS,
-  ease, patternDots, planShow,
+  ease, easeAt, patternDots, planShow,
 } from './showPlan.js';
 
-// 드론 쇼 모드: 고르기 → 그리기·장면 잇기·안전 점검(한 화면) → 밤하늘 공연.
+// 드론 쇼 모드: 고르기 → (과제면 원리 설명) → 그리기·장면 잇기·안전 점검(한 화면) → 밤하늘 공연.
+// 과제를 모두 마쳐야 나만의 쇼가 열린다.
 
 const SAVE_KEY = 'dronsim.shows';
 const WORKS = 3;
 function loadSave() {
   try {
     const data = JSON.parse(localStorage.getItem(SAVE_KEY)) || {};
-    return { done: data.done || {}, works: data.works || [] };
+    return { done: data.done || {}, seen: data.seen || {}, works: data.works || [] };
   } catch {
-    return { done: {}, works: [] };
+    return { done: {}, seen: {}, works: [] };
   }
 }
 
-const sceneOf = (id, hold = 4) => ({ dots: id ? patternDots(id) : {}, hold });
-const MISSING = ['3,11', '14,11', '2,8', '13,6', '6,4'];
-
-const MISSIONS = [
-  {
-    id: 'dots', title: '좌표로 그림 채우기', note: '드론 한 대가 점 하나',
-    text: '하트에서 드론 5대가 빠졌어요. 좌표를 보고 빈자리에 점을 찍으세요. (가로, 세로) 순서예요.',
-    make() {
-      const scene = sceneOf('heart', 5);
-      for (const key of MISSING) delete scene.dots[key];
-      return { scenes: [scene], moves: [] };
-    },
-    // 공연을 시작할 수 없으면 까닭을 돌려준다
-    check(show) {
-      const goal = Object.keys(patternDots('heart'));
-      const dots = Object.keys(show.scenes[0].dots);
-      const left = goal.filter((k) => !dots.includes(k)).length;
-      if (left) return `아직 ${left}자리가 비었어요. 오른쪽 좌표를 다시 보세요.`;
-      if (dots.length > goal.length) return '하트에 없는 점이 있어요. 한 번 더 누르면 지워져요.';
-      return '';
-    },
-  },
-  {
-    id: 'speed', title: '알맞은 시간 정하기', note: '거리 ÷ 시간 = 빠르기',
-    text: '하트가 별로 바뀌는 시간이 1초뿐이라 드론이 너무 빨라요. 안전한 빠르기가 되도록 시간을 늘려 보세요.',
-    make: () => ({ scenes: [sceneOf('heart'), sceneOf('star')], moves: [{ time: 1, match: 'near' }] }),
-    open: { move: 0 },
-  },
-  {
-    id: 'cross', title: '부딪힘 없애기', note: '자리를 나누는 방법',
-    text: '번호 순서대로 자리를 정했더니 드론 길이 서로 엇갈려요. 장면 사이마다 자리 정하는 방법을 바꿔 보세요.',
-    make: () => ({
-      scenes: [sceneOf('heart'), sceneOf('star'), sceneOf('smile')],
-      moves: [{ time: 5, match: 'order' }, { time: 5, match: 'order' }],
-    }),
-    open: { move: 0 },
-  },
-];
 const newWork = () => ({ scenes: [sceneOf(null)], moves: [] });
 
 export function startShow({ assetUrl }) {
@@ -78,6 +43,9 @@ export function startShow({ assetUrl }) {
   let view = { scene: 0 }; // { scene: n } 또는 { move: n }
   let brush = 'r';
   let message = '';
+  let hint = { level: 0, key: '' }; // 지금 단계에서 연 힌트
+  let looked = false;    // 과제에서 부딪히는 순간을 찾아봤는지
+  let focus = null;      // 살펴보는 두 드론 { i, j, gap: 거리, n: 몇 번째 쌍, stop: 멈출 때, fixed: 맞바꾼 뒤 }
   let past = [];         // 되돌리기용: 바꾸기 전의 쇼
   const remember = () => {
     past.push(structuredClone(show));
@@ -91,12 +59,14 @@ export function startShow({ assetUrl }) {
   };
 
   // ================= 고르기 화면 =================
+  const allDone = () => MISSIONS.every((m) => save.done[m.id]);
   const home = el('section', { className: 'show-home' });
   function showHome() {
     stage.stop();
     stopPreview();
     show = null;
     const missionList = el('div', { className: 'show-missions' });
+    const nextUp = MISSIONS.find((m) => !save.done[m.id]);
     MISSIONS.forEach((m, i) => {
       const card = button('', () => openMission(m));
       card.append(
@@ -104,22 +74,27 @@ export function startShow({ assetUrl }) {
         el('strong', { textContent: m.title }), el('span', { textContent: m.note })
       );
       card.classList.toggle('done', !!save.done[m.id]);
+      card.classList.toggle('next', m === nextUp);
       missionList.append(card);
     });
-    const works = el('div', { className: 'show-missions' });
+    const open = allDone();
+    const works = el('div', { className: 'show-missions show-works' });
     for (let i = 0; i < WORKS; i++) {
       const work = save.works[i];
       const card = button('', () => openWork(i));
       const thumb = el('canvas', { width: 128, height: 96 });
-      drawThumb(thumb, work ? work.scenes[0] : null);
+      if (open) drawThumb(thumb, work ? work.scenes[0] : null);
+      else drawLock(thumb);
+      card.disabled = !open;
       card.append(thumb, el('strong', { textContent: `작품 ${i + 1}` }),
-        el('span', { textContent: work ? `장면 ${work.scenes.length}개` : '새로 만들기' }));
+        el('span', { textContent: !open ? '아직 잠겨 있어요' : work ? `장면 ${work.scenes.length}개` : '새로 만들기' }));
       works.append(card);
     }
     home.replaceChildren(
       el('h2', { textContent: '드론 쇼' }),
-      el('p', { textContent: '드론 48대로 밤하늘에 그림을 그려요. 과제로 원리를 배우고, 나만의 쇼를 만들어 공연하세요.' }),
-      missionList, el('h3', { textContent: '나만의 쇼' }), works
+      el('p', { textContent: '드론 48대로 밤하늘에 그림을 그려요. 과제로 원리를 배우고 나면 나만의 쇼를 만들 수 있어요.' }),
+      missionList, el('h3', { textContent: '나만의 쇼' }),
+      ...(open ? [] : [el('p', { textContent: `과제 ${MISSIONS.length}개를 모두 마치면 열려요. 지금까지 ${MISSIONS.filter((m) => save.done[m.id]).length}개 해냈어요.` })]), works
     );
     setScreen('home');
   }
@@ -127,7 +102,9 @@ export function startShow({ assetUrl }) {
     mission = m;
     workIndex = -1;
     show = m.make();
+    looked = false;
     openEditor(m.open || { scene: 0 });
+    if (!save.seen[m.id]) openLesson(m.id);
   }
   function openWork(i) {
     mission = null;
@@ -140,6 +117,10 @@ export function startShow({ assetUrl }) {
   const title = el('h2');
   const guideText = el('p', { className: 'show-guide' });
   const btnPlay = button('공연 시작', tryPlay, 'show-main-btn');
+  btnPlay.dataset.point = 'play';
+  const steps = el('ol', { className: 'show-steps' });
+  const btnHint = button('힌트', nextHint);
+  const coach = el('div', { className: 'show-coach' }, steps, btnHint, button('원리 다시 보기', () => openLesson(mission.id)));
   const board = el('canvas', { className: 'show-board', tabIndex: 0 });
   board.setAttribute('role', 'img');
   const side = el('aside', { className: 'show-side' });
@@ -148,19 +129,23 @@ export function startShow({ assetUrl }) {
   notice.setAttribute('role', 'status');
   const editor = el('section', { className: 'show-editor' },
     el('header', {}, button('목록으로', () => showHome()), el('div', { className: 'show-title' }, title, guideText), btnPlay),
-    notice, el('div', { className: 'show-work' }, el('div', { className: 'show-board-box' }, board), side), line);
+    coach, notice, el('div', { className: 'show-work' }, el('div', { className: 'show-board-box' }, board), side), line);
 
   function openEditor(nextView) {
     stage.stop();
     past = [];
     title.textContent = mission ? mission.title : `작품 ${workIndex + 1}`;
-    guideText.textContent = mission ? mission.text : '점을 찍어 그림을 만들고, 장면을 이어 보세요.';
+    guideText.textContent = '점을 찍어 그림을 만들고 장면을 이어 보세요. 장면을 복사하면 제자리에서 색만 바꿀 수 있어요.';
+    editor.classList.toggle('coached', !!mission);
+    coach.hidden = !mission;
     message = '';
+    hint = { level: 0, key: '' };
     setScreen('edit');
     setView(nextView);
   }
   function setView(next) {
     view = next;
+    focus = null;
     refresh();
   }
 
@@ -172,25 +157,88 @@ export function startShow({ assetUrl }) {
       save.works[workIndex] = structuredClone(show);
       store();
     }
+    if (mission) drawCoach();
     notice.textContent = message;
     notice.hidden = !message;
     drawSide();
     drawLine();
+    const point = openHint()?.point;
+    for (const node of editor.querySelectorAll('[data-point]')) {
+      node.classList.toggle('show-point', node.dataset.point === point);
+      if (node.dataset.point === point) node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
     if (view.move === undefined) stopPreview();
     else startPreview();
     drawBoard();
   }
 
-  const stepper = (label, value, unit, min, max, change) => {
+  // ---- 과제 안내: 단계와 힌트 ----
+  const situation = () => ({ show, plan, view, looked, pair: !!focus && !focus.fixed });
+  const stepNow = () => mission.steps.find((s) => !s.done(situation()));
+  function drawCoach() {
+    const c = situation();
+    const now = stepNow();
+    const at = mission.steps.indexOf(now);
+    // 단계나 채울 자리가 바뀌면 힌트를 처음부터 다시 연다
+    const key = `${at}:${now.target?.(c) || ''}`;
+    if (key !== hint.key) {
+      if (hint.level) message = '';
+      hint = { level: 0, key };
+    }
+    guideText.textContent = now.text;
+    steps.replaceChildren(...mission.steps.map((s, i) => {
+      const li = el('li', { textContent: s.label, className: i < at ? 'done' : i === at ? 'now' : '' });
+      li.dataset.n = i + 1;
+      if (i === at) li.setAttribute('aria-current', 'step');
+      return li;
+    }));
+    const shown = openHint();
+    if (shown) message = shown.text;
+    btnHint.textContent = hint.level ? '힌트 더 보기' : '힌트';
+    btnHint.disabled = hint.level >= now.hints(c).length;
+  }
+  function openHint() {
+    if (!mission || !hint.level) return null;
+    const list = stepNow().hints(situation());
+    return list[Math.min(hint.level, list.length) - 1];
+  }
+  function nextHint() {
+    hint.level += 1;
+    refresh();
+  }
+  // 힌트를 접고 다른 말을 보여 준다
+  function say(text) {
+    message = text;
+    hint.level = 0;
+  }
+
+  const lesson = createLessonView({ button, stepper });
+  function openLesson(id) {
+    stopPreview();
+    editor.inert = true;
+    lesson.open(id, {
+      review: !!save.seen[id] || !!save.done[id],
+      done() {
+        save.seen[id] = true;
+        store();
+        editor.inert = false;
+        refresh();
+      },
+    });
+  }
+
+  function stepper(label, value, unit, min, max, change) {
     const minus = button('−', () => change(value - 1));
     const plus = button('+', () => change(value + 1));
     minus.disabled = value <= min;
     plus.disabled = value >= max;
+    minus.dataset.point = 'minus';
+    plus.dataset.point = 'plus';
     minus.setAttribute('aria-label', `${label} 줄이기`);
     plus.setAttribute('aria-label', `${label} 늘리기`);
     return el('div', { className: 'show-stepper' }, el('span', { textContent: label }), minus,
       el('output', { textContent: `${value}${unit}` }), plus);
-  };
+  }
 
   function drawSide() {
     if (view.move !== undefined) {
@@ -202,30 +250,48 @@ export function startShow({ assetUrl }) {
     const palette = el('div', { className: 'show-palette', role: 'group' });
     palette.setAttribute('aria-label', '불빛 색');
     for (const [key, c] of Object.entries(COLORS)) {
-      const b = button('', () => { brush = key; drawSide(); });
+      const b = button('', () => { brush = key; refresh(); });
       b.style.setProperty('--dot', c.hex);
+      b.dataset.point = `color-${key}`;
       b.setAttribute('aria-label', c.name);
       b.setAttribute('aria-pressed', String(brush === key));
       palette.append(b);
     }
-    const eraser = button('지우개', () => { brush = null; drawSide(); }, 'show-eraser');
+    const eraser = button('지우개', () => { brush = null; refresh(); }, 'show-eraser');
+    eraser.dataset.point = 'eraser';
     eraser.setAttribute('aria-pressed', String(brush === null));
-    palette.append(eraser);
+    if (!mission?.recolor) palette.append(eraser);
 
     const parts = [el('h3', { textContent: `장면 ${view.scene + 1}` }),
       el('p', { className: 'show-count' }, '드론 ', el('b', { textContent: count }), ` / ${DRONES}대`), palette];
+    const tools = el('div', { className: 'show-templates' });
     if (mission?.id === 'dots') {
       const list = el('ul', { className: 'show-coords' });
       for (const key of MISSING) {
         list.append(el('li', { textContent: `(${key.replace(',', ', ')})`, className: scene.dots[key] ? 'on' : '' }));
       }
       parts.push(el('p', { textContent: '빠진 자리' }), list);
-    } else {
+    } else if (!mission) {
       const templates = el('div', { className: 'show-templates' });
       for (const t of TEMPLATES) {
         templates.append(button(t.name, () => { remember(); scene.dots = patternDots(t.id); message = ''; refresh(); }));
       }
-      parts.push(el('p', { textContent: '본보기 그림' }), templates,
+      parts.push(el('p', { textContent: '본보기 그림' }), templates);
+      const fill = button('모두 색칠', () => {
+        remember();
+        for (const key of Object.keys(scene.dots)) scene.dots[key] = brush;
+        refresh();
+      });
+      fill.disabled = brush === null || count === 0;
+      const copy = button('장면 복사', () => {
+        // 바로 뒤에 똑같은 장면을 넣는다. 색만 바꾸면 드론은 제자리에서 불빛만 바뀐다
+        remember();
+        show.scenes.splice(view.scene + 1, 0, structuredClone(scene));
+        show.moves.splice(view.scene, 0, { time: 2, match: 'near' });
+        setView({ scene: view.scene + 1 });
+      });
+      copy.disabled = count === 0 || show.scenes.length >= MAX_SCENES;
+      tools.append(fill, copy,
         button('모두 지우기', () => { remember(); scene.dots = {}; message = ''; refresh(); }));
     }
     const undo = button('되돌리기', () => {
@@ -234,7 +300,8 @@ export function startShow({ assetUrl }) {
       setView({ scene: Math.min(view.scene, show.scenes.length - 1) });
     });
     undo.disabled = past.length === 0;
-    parts.push(undo, stepper('머무는 시간', scene.hold, '초', 2, 10, (v) => { scene.hold = v; refresh(); }));
+    tools.append(undo);
+    parts.push(tools, stepper('머무는 시간', scene.hold, '초', 2, 10, (v) => { scene.hold = v; refresh(); }));
     if (!mission && show.scenes.length > 1) {
       parts.push(button('이 장면 빼기', () => {
         remember();
@@ -250,26 +317,79 @@ export function startShow({ assetUrl }) {
     const move = show.moves[view.move];
     const { report } = plan.moves[view.move];
     const choose = (match, text, note) => {
-      const b = button('', () => { move.match = match; message = ''; refresh(); });
+      const b = button('', () => { move.match = match; delete move.swaps; focus = null; say(''); refresh(); });
+      b.dataset.point = match;
       b.append(el('strong', { textContent: text }), el('span', { textContent: note }));
       b.setAttribute('aria-pressed', String(move.match === match));
       return b;
     };
     const far = Math.round(report.longest * 10) / 10;
     const speed = (Math.ceil(report.speed * 10 - 1e-6) / 10).toFixed(1);
+    const pair = focus && !focus.fixed;
+    const crash = focus?.fixed
+      ? ['good', `${focus.i + 1}번과 ${focus.j + 1}번은 이제 안전`, report.conflicts ? `아직 다른 드론이 ${report.conflicts}쌍 남았어요` : '남은 부딪힘도 없어요']
+      : pair
+        ? ['bad', `${focus.i + 1}번과 ${focus.j + 1}번`, `${(focus.stop * move.time).toFixed(1)}초 뒤 ${focus.gap < 0.1 ? '같은 곳에서 만나요' : `${focus.gap.toFixed(1)}m까지 가까워져요`}. 초록 점선은 도착 자리를 맞바꾼 길이에요.`]
+        : report.conflicts
+          ? ['bad', `부딪힐 위험 ${report.conflicts}쌍`, `${SAFE_DISTANCE}m보다 가까워지는 드론을 빨간색으로 보여 줘요`]
+          : ['good', '부딪힐 위험 없음', report.longest ? '엇갈리는 길이 없어요' : '드론이 움직이지 않고 불빛만 바뀌어요'];
+    const fixes = el('div', { className: `show-fixes${focus ? ' pair' : ''}` });
+    if (pair) {
+      const change = button('두 드론 자리 맞바꾸기', swapPair, 'show-main-btn');
+      change.dataset.point = 'swap';
+      fixes.append(change);
+    }
+    if (report.conflicts) {
+      const find = button(focus ? '다른 순간' : '부딪히는 순간 보기', () => lookAt(focus && !focus.fixed ? focus.n + 1 : 0));
+      find.dataset.point = 'moment';
+      fixes.append(find);
+    }
+    if (focus) fixes.append(button('모두 보기', () => { focus = null; refresh(); }));
+    if (!mission && report.conflicts && !focus) fixes.append(button('왜 부딪힐까요?', () => openLesson('cross')));
+    if (!mission && report.fast.size && !report.conflicts) fixes.append(button('빠르기 원리 보기', () => openLesson('speed')));
     side.replaceChildren(
       el('h3', { textContent: `장면 ${view.move + 1} → ${view.move + 2}` }),
       el('div', { className: 'show-match' },
         choose('order', '번호 순서대로', '1번 드론이 1번 점으로'),
         choose('near', '가까운 자리로', '모두의 길이 짧아지게')),
-      stepper('바뀌는 시간', move.time, '초', 1, 15, (v) => { move.time = v; message = ''; refresh(); }),
-      el('div', { className: `show-check ${report.conflicts ? 'bad' : 'good'}` },
-        el('strong', { textContent: report.conflicts ? `부딪힐 위험 ${report.conflicts}쌍` : '부딪힐 위험 없음' }),
-        el('span', { textContent: `${SAFE_DISTANCE}m보다 가까워지는 드론을 빨간색으로 보여 줘요` })),
+      el('div', { className: `show-check ${crash[0]}` }, el('strong', { textContent: crash[1] }), el('span', { textContent: crash[2] })),
+      fixes,
+      stepper('바뀌는 시간', move.time, '초', 1, 15, (v) => {
+        move.time = v;
+        focus = null;
+        say(report.conflicts ? '시간을 바꿔도 지나가는 길은 그대로라 부딪힘은 없어지지 않아요. 자리를 정하는 방법을 바꿔 보세요.' : '');
+        refresh();
+      }),
       el('div', { className: `show-check ${report.fast.size ? 'warn' : 'good'}` },
         el('strong', { textContent: report.fast.size ? `너무 빠른 드론 ${report.fast.size}대` : '빠르기 안전' }),
         el('span', { textContent: `가장 멀리 가는 드론: ${far}m ÷ ${move.time}초 = 1초에 ${speed}m (${SAFE_SPEED}m까지 안전)` }))
     );
+  }
+
+  // 부딪히는 두 드론을 골라 가장 가까워지는 순간에 멈춘다. 불을 켠 드론끼리인 쌍을 먼저 보여 준다
+  function lookAt(n) {
+    const { from, to, report } = plan.moves[view.move];
+    const lit = ({ i, j }) => (from[i].color && from[j].color && to[i].color && to[j].color ? 0 : 1);
+    report.pairs.sort((a, b) => lit(a) - lit(b) || a.gap - b.gap);
+    const at = n % report.pairs.length;
+    const { i, j, k, gap } = report.pairs[at];
+    focus = { i, j, gap, n: at, stop: easeAt(k) };
+    looked = true;
+    say('');
+    refresh();
+  }
+  function swapPair() {
+    const move = show.moves[view.move];
+    const before = plan.moves[view.move].report.conflicts;
+    const { i, j } = focus;
+    move.swaps = [...(move.swaps || []), [i, j]];
+    focus = { i, j, fixed: true };
+    say('');
+    refresh();
+    const after = plan.moves[view.move].report.conflicts;
+    message = `${i + 1}번과 ${j + 1}번의 도착 자리를 바꿨어요. 부딪힐 위험 ${before}쌍 → ${after}쌍`;
+    notice.textContent = message;
+    notice.hidden = false;
   }
 
   function drawLine() {
@@ -279,16 +399,18 @@ export function startShow({ assetUrl }) {
         const { report } = plan.moves[i - 1];
         const state = report.conflicts ? 'bad' : report.fast.size ? 'warn' : 'good';
         const text = report.conflicts ? `부딪힘 ${report.conflicts}` : report.fast.size ? '너무 빠름' : '안전';
-        const b = button('', () => setView({ move: i - 1 }), `show-move ${state}`);
+        const b = button('', () => { message = ''; setView({ move: i - 1 }); }, `show-move ${state}`);
         b.append(el('span', { textContent: `${show.moves[i - 1].time}초 →` }), el('strong', { textContent: text }));
         b.setAttribute('aria-pressed', String(view.move === i - 1));
+        b.dataset.point = `move${i - 1}`;
         items.push(b);
       }
-      const b = button('', () => setView({ scene: i }), 'show-scene');
+      const b = button('', () => { message = ''; setView({ scene: i }); }, 'show-scene');
       const thumb = el('canvas', { width: 128, height: 96 });
       drawThumb(thumb, scene);
       b.append(thumb, el('span', { textContent: `장면 ${i + 1}` }));
       b.setAttribute('aria-pressed', String(view.scene === i));
+      b.dataset.point = `scene${i}`;
       items.push(b);
     });
     if (!mission && show.scenes.length < MAX_SCENES) {
@@ -303,6 +425,17 @@ export function startShow({ assetUrl }) {
     line.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
+  function drawLock(canvas) {
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#0b1430';
+    ctx.fillRect(0, 0, 128, 96);
+    ctx.fillStyle = ctx.strokeStyle = '#8b98c4';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(64, 42, 11, Math.PI, 0);
+    ctx.stroke();
+    ctx.fillRect(46, 43, 36, 28);
+  }
   function drawThumb(canvas, scene) {
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#0b1430';
@@ -331,7 +464,7 @@ export function startShow({ assetUrl }) {
   const px = (c) => originX + c * cell;
   const py = (r) => originY - r * cell;
 
-  function drawBoard(u = 0) {
+  function drawBoard(u = focus?.stop ?? 0) {
     const box = board.parentElement;
     const w = box.clientWidth;
     const h = box.clientHeight;
@@ -381,7 +514,24 @@ export function startShow({ assetUrl }) {
     ctx.fill();
   }
 
+  // 힌트가 짚어 주는 줄과 칸
+  function drawMark(ctx, mark) {
+    ctx.fillStyle = 'rgba(255,210,63,0.2)';
+    const band = (c1, r1, c2, r2) => ctx.fillRect(px(c1 - 0.5), py(r2 + 0.5), (c2 - c1 + 1) * cell, (r2 - r1 + 1) * cell);
+    if (mark.cols) band(mark.cols[0], 1, mark.cols[1], ROWS);
+    if (mark.col) band(mark.col, 1, mark.col, ROWS);
+    if (mark.row) band(1, mark.row, COLS, mark.row);
+    if (mark.cell) {
+      band(mark.cell[0], mark.cell[1], mark.cell[0], mark.cell[1]);
+      ctx.strokeStyle = '#ffd23f';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(px(mark.cell[0] - 0.5), py(mark.cell[1] + 0.5), cell, cell);
+    }
+  }
+
   function drawDots(ctx) {
+    const mark = openHint()?.mark;
+    if (mark) drawMark(ctx, mark);
     // 앞 장면을 흐리게 비춰 다음 그림을 맞춰 그리게 돕는다
     const before = show.scenes[view.scene - 1];
     if (before) for (const key of Object.keys(before.dots)) {
@@ -411,17 +561,38 @@ export function startShow({ assetUrl }) {
     const { from, to, report } = plan.moves[view.move];
     const col = (p) => px(p.x / GAP + (COLS + 1) / 2);
     const row = (p) => py((p.y - 34) / GAP + 1);
-    for (const pass of ['safe', 'warn']) {
+    const pair = focus ? [focus.i, focus.j] : null;
+    const path = (p, q, color, width, dash = []) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.setLineDash(dash);
+      ctx.beginPath();
+      ctx.moveTo(col(p), row(p));
+      ctx.lineTo(col(q), row(q));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    };
+    if (pair) {
+      // 두 드론만 또렷하게: 지금 길과, 도착 자리를 맞바꾼 길(점선)
+      const [i, j] = pair;
+      if (!focus.fixed) {
+        path(from[i], to[j], '#6fe89a', 2.5, [7, 7]);
+        path(from[j], to[i], '#6fe89a', 2.5, [7, 7]);
+      }
+      for (const n of pair) {
+        path(from[n], to[n], focus.fixed ? '#6fe89a' : '#ff5c5c', 3.5);
+        ctx.strokeStyle = '#c3cff0';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(col(to[n]), row(to[n]), cell * 0.36, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else for (const pass of ['safe', 'warn']) {
       for (let i = 0; i < DRONES; i++) {
         const hot = report.bad.has(i) || report.fast.has(i);
         if ((pass === 'warn') !== hot) continue;
-        ctx.strokeStyle = report.bad.has(i) ? 'rgba(255,92,92,0.6)'
-          : report.fast.has(i) ? 'rgba(255,176,64,0.75)' : 'rgba(130,200,255,0.4)';
-        ctx.lineWidth = hot ? 1.6 : 1.2;
-        ctx.beginPath();
-        ctx.moveTo(col(from[i]), row(from[i]));
-        ctx.lineTo(col(to[i]), row(to[i]));
-        ctx.stroke();
+        path(from[i], to[i], report.bad.has(i) ? 'rgba(255,92,92,0.6)'
+          : report.fast.has(i) ? 'rgba(255,176,64,0.75)' : 'rgba(130,200,255,0.4)', hot ? 1.6 : 1.2);
       }
     }
     const k = ease(u);
@@ -432,6 +603,12 @@ export function startShow({ assetUrl }) {
     }
     now.forEach((p, i) => {
       const color = u < 0.55 ? from[i].color : to[i].color;
+      if (pair && !pair.includes(i)) {
+        ctx.globalAlpha = 0.25;
+        dot(ctx, col(p), row(p), color ? COLORS[color].hex : '#5a6890', 0.14);
+        ctx.globalAlpha = 1;
+        return;
+      }
       if (hit.has(i)) {
         dot(ctx, col(p), row(p), 'rgba(255,40,40,0.45)', 0.62);
         ctx.strokeStyle = '#fff';
@@ -439,6 +616,16 @@ export function startShow({ assetUrl }) {
         ctx.stroke();
       }
       dot(ctx, col(p), row(p), color ? COLORS[color].hex : '#5a6890', color ? 0.24 : 0.14);
+    });
+    // 부딪히는 순간에는 두 점이 겹치므로 번호를 양옆에 적는다
+    const tag = Math.min(13, Math.max(8, cell * 0.5));
+    if (pair) pair.forEach((n, side) => {
+      const x = col(now[n]) + (side ? 1 : -1) * (cell * 0.62 + tag);
+      const y = row(now[n]);
+      dot(ctx, x, y, '#fff', tag / cell);
+      ctx.fillStyle = '#17203f';
+      ctx.font = `700 ${tag + 1}px sans-serif`;
+      ctx.fillText(n + 1, x, y + 0.5);
     });
   }
 
@@ -454,7 +641,14 @@ export function startShow({ assetUrl }) {
     const { time } = show.moves[view.move];
     requestAnimationFrame(function step(now) {
       if (id !== previewId) return;
-      const t = Math.max(0, (now - start) / 1000) % (time + 1.6);
+      const gone = Math.max(0, (now - start) / 1000);
+      if (focus?.stop !== undefined) {
+        const u = Math.min(focus.stop, gone / time);
+        drawBoard(u);
+        if (u < focus.stop) requestAnimationFrame(step);
+        return;
+      }
+      const t = gone % (time + 1.6);
       drawBoard(Math.min(1, t / time));
       requestAnimationFrame(step);
     });
@@ -471,12 +665,14 @@ export function startShow({ assetUrl }) {
   function paint(at) {
     const { dots } = show.scenes[view.scene];
     const key = `${at.c},${at.r}`;
+    if (mission?.recolor && !dots[key]) return; // 색만 바꾸는 과제에서는 점을 더하지 않는다
     if (stroke === 'erase') delete dots[key];
     else if (dots[key] || Object.keys(dots).length < DRONES) dots[key] = stroke;
     else message = `드론 ${DRONES}대를 모두 썼어요. 다른 점을 지우면 옮길 수 있어요.`;
   }
   const strokeFor = (at) => {
     const now = show.scenes[view.scene].dots[`${at.c},${at.r}`];
+    if (mission?.recolor) return brush || 'y';
     return brush === null || now === brush ? 'erase' : brush;
   };
   board.addEventListener('pointerdown', (e) => {
@@ -484,7 +680,7 @@ export function startShow({ assetUrl }) {
     const at = cellAt(e);
     if (!at) return;
     board.setPointerCapture(e.pointerId);
-    message = '';
+    if (!hint.level) message = '';
     remember();
     stroke = strokeFor(at);
     cursor = at;
@@ -517,7 +713,7 @@ export function startShow({ assetUrl }) {
       cursor = { c: Math.min(COLS, Math.max(1, cursor.c + step[0])), r: Math.min(ROWS, Math.max(1, cursor.r + step[1])) };
       drawBoard();
     } else {
-      message = '';
+      if (!hint.level) message = '';
       remember();
       stroke = strokeFor(cursor);
       paint(cursor);
@@ -586,11 +782,11 @@ export function startShow({ assetUrl }) {
 
   async function tryPlay() {
     const stop = (text, next) => {
-      message = text;
+      say(text);
       setView(next);
     };
-    const why = mission?.check?.(show);
-    if (why) { stop(why, { scene: 0 }); return; }
+    const step = mission && stepNow();
+    if (step?.stop) { stop(step.stop(situation()), step.view); return; }
     if (plan.empty >= 0) { stop(`장면 ${plan.empty + 1}에 점을 찍어 주세요.`, { scene: plan.empty }); return; }
     if (!plan.safe) {
       const k = plan.moves.findIndex((m) => !m.report.safe);
@@ -619,11 +815,14 @@ export function startShow({ assetUrl }) {
   }
 
   function finish() {
+    const wasOpen = allDone();
     if (mission) {
       save.done[mission.id] = true;
       store();
     }
-    const next = mission && MISSIONS[MISSIONS.indexOf(mission) + 1];
+    const opened = !wasOpen && allDone();
+    const next = mission && (MISSIONS.slice(MISSIONS.indexOf(mission) + 1).find((m) => !save.done[m.id])
+      || MISSIONS.find((m) => !save.done[m.id]));
     const facts = el('p', {
       textContent: `드론 ${DRONES}대가 ${Math.round(plan.total)}초 동안 모두 합쳐 ${(plan.travelled / 1000).toFixed(1)}km를 날았고, 한 번도 부딪히지 않았어요.`,
     });
@@ -635,7 +834,9 @@ export function startShow({ assetUrl }) {
       const slot = free >= 0 ? free : save.works.length < WORKS ? save.works.length : 0;
       actions.append(button('나만의 쇼 만들기', () => openWork(slot), 'show-main-btn'));
     }
-    ending.replaceChildren(el('h2', { textContent: mission ? '해냈어요!' : '공연이 끝났어요!' }), facts, actions);
+    const learned = mission ? [el('p', { className: 'show-learned' }, el('strong', { textContent: '알게 된 것' }), mission.learned)] : [];
+    if (opened) learned.push(el('p', { className: 'show-opened', textContent: '과제를 모두 마쳐서 나만의 쇼가 열렸어요!' }));
+    ending.replaceChildren(el('h2', { textContent: mission ? '해냈어요!' : '공연이 끝났어요!' }), ...learned, facts, actions);
     setScreen('end');
   }
 
@@ -647,7 +848,7 @@ export function startShow({ assetUrl }) {
     app.classList.toggle('covering', name === 'home' || name === 'edit');
   }
 
-  app.append(home, editor, playing, ending);
+  app.append(home, editor, playing, ending, lesson.node);
   showHome();
   return { stage };
 }

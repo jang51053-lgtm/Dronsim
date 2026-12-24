@@ -116,7 +116,7 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 export function checkMove(from, to, time) {
   const bad = new Set();
   const fast = new Set();
-  let conflicts = 0;
+  const pairs = []; // 부딪힐 위험이 있는 두 드론과 그 순간 { i, j, k: 길을 간 정도, gap }
   let longest = 0;
   for (let i = 0; i < from.length; i++) {
     const d = distance(from[i], to[i]);
@@ -127,14 +127,16 @@ export function checkMove(from, to, time) {
       const m = [to[i].x - to[j].x - p[0], to[i].y - to[j].y - p[1], to[i].z - to[j].z - p[2]];
       const len = m[0] ** 2 + m[1] ** 2 + m[2] ** 2;
       const t = len ? Math.max(0, Math.min(1, -(p[0] * m[0] + p[1] * m[1] + p[2] * m[2]) / len)) : 0;
-      if (Math.hypot(p[0] + m[0] * t, p[1] + m[1] * t, p[2] + m[2] * t) < SAFE_DISTANCE) {
-        conflicts += 1;
+      const gap = Math.hypot(p[0] + m[0] * t, p[1] + m[1] * t, p[2] + m[2] * t);
+      if (gap < SAFE_DISTANCE) {
+        pairs.push({ i: j, j: i, k: t, gap });
         bad.add(i);
         bad.add(j);
       }
     }
   }
-  return { bad, fast, conflicts, longest, speed: longest / time, safe: conflicts === 0 && fast.size === 0 };
+  const conflicts = pairs.length;
+  return { bad, fast, pairs, conflicts, longest, speed: longest / time, safe: conflicts === 0 && fast.size === 0 };
 }
 
 // 쇼 전체의 시간표. segments[k]: 드론 i가 start초부터 duration초 동안 from[i] → to[i]
@@ -149,8 +151,10 @@ export function planShow(show) {
     const longest = Math.max(...from.map((p, i) => distance(p, to[i])));
     add({ type, from, to, duration: Math.ceil(longest / LIFT_SPEED) });
   };
-  const go = (from, targets, match) => {
+  // swaps: 번호 순서대로 정한 뒤 손으로 도착 자리를 맞바꾼 드론들 [[i, j], …]
+  const go = (from, targets, match, swaps = []) => {
     const order = match === 'order' ? targets.map((_, i) => i) : matchNearest(from, targets);
+    if (match === 'order') for (const [i, j] of swaps) [order[i], order[j]] = [order[j], order[i]];
     return order.map((j) => targets[j]);
   };
 
@@ -160,7 +164,7 @@ export function planShow(show) {
   show.scenes.forEach((scene, k) => {
     if (k > 0) {
       const move = show.moves[k - 1];
-      const to = go(now, sceneSlots(scene), move.match);
+      const to = go(now, sceneSlots(scene), move.match, move.swaps);
       const report = checkMove(now, to, move.time);
       moves.push({ from: now, to, report });
       add({ type: 'move', from: now, to, duration: move.time, scene: k });
@@ -182,3 +186,14 @@ export function planShow(show) {
 
 // 출발과 도착이 부드럽게. 모든 드론이 같은 값을 쓰므로 길 위의 순서는 그대로다
 export const ease = (t) => t * t * (3 - 2 * t);
+// 길을 k만큼 간 때가 전체 시간의 얼마인지(ease의 반대)
+export function easeAt(k) {
+  let low = 0;
+  let high = 1;
+  for (let n = 0; n < 24; n++) {
+    const mid = (low + high) / 2;
+    if (ease(mid) < k) low = mid;
+    else high = mid;
+  }
+  return high;
+}
