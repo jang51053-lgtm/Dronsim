@@ -6,6 +6,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { Joystick } from './joystick.js';
 import { createCombatArena } from './combat.js';
 import { createBlockCodingMode } from './blockcode.js';
+import { createCityTraffic } from './traffic.js';
 
 // ---- 드론 스탯 (균형형 기본기, PRD 3.1) ----
 const DRONE_STATS = {
@@ -725,6 +726,44 @@ function startGame(mode) {
       }
     }
 
+    // 스테이션(출발지)과 광장(배송 지점) 주변은 비워야 시야와 동선이 막히지 않는다
+    const blockCenter = (bi, bj) => ({
+      x: (roadPositions[bi] + roadPositions[bi + 1]) / 2,
+      z: (roadPositions[bj] + roadPositions[bj + 1]) / 2,
+    });
+    const CLEAR_ZONES = [
+      { ...blockCenter(2, 0), r: 24 }, // 충전 스테이션
+      { ...blockCenter(1, 1), r: 18 }, // 광장 A
+      { ...blockCenter(3, 3), r: 18 }, // 광장 B
+    ];
+    const inClearZone = (x, z) => CLEAR_ZONES.some((c) => Math.hypot(x - c.x, z - c.z) < c.r);
+
+    // 도로를 따라 가로수와 가로등(신호등)을 일정 간격으로 세워 거리 느낌을 낸다
+    const SIDEWALK = ROAD_WIDTH * 0.5 + 3.2;
+    for (const z of roadPositions) {
+      for (let x = cityMin + 16; x < cityMax - 10; x += 26) {
+        if (isCrossing(x)) continue;
+        for (const side of [-1, 1]) {
+          const px = x + (Math.random() - 0.5) * 4;
+          const pz = z + side * SIDEWALK;
+          if (inClearZone(px, pz)) continue;
+          const tpl = Math.random() < 0.75 ? tree : trafficLight;
+          placeInstance(tpl, px, pz, 0, Math.random() * Math.PI * 2);
+        }
+      }
+    }
+    for (const x of roadPositions) {
+      for (let z = cityMin + 24; z < cityMax - 10; z += 30) {
+        if (isCrossing(z)) continue;
+        for (const side of [-1, 1]) {
+          const px = x + side * SIDEWALK;
+          const pz = z + (Math.random() - 0.5) * 4;
+          if (inClearZone(px, pz)) continue;
+          placeInstance(tree, px, pz, 0, Math.random() * Math.PI * 2);
+        }
+      }
+    }
+
     // ---- 블록 채우기 (건물 + 소품), 광장/충전 스테이션 블록은 비워둠 ----
     let buildingCounter = 0;
     const plazaBlocks = [];
@@ -772,8 +811,8 @@ function startGame(mode) {
         if (!b.isEmpty()) collisionBoxes.push(b);
 
         // 인도 쪽에 소품 (밀도를 높여서 더 풍부하게)
-        for (let p = 0; p < 2; p++) {
-          if (Math.random() < 0.55) {
+        for (let p = 0; p < 4; p++) {
+          if (Math.random() < 0.7) {
             const propTpl = propTemplates[Math.floor(Math.random() * propTemplates.length)];
             const edgeX = cx + (Math.random() - 0.5) * CELL * 0.9;
             const edgeZ = cz + (bj === 0 ? -1 : 1) * CELL * (0.4 + p * 0.08);
@@ -794,6 +833,18 @@ function startGame(mode) {
         }
       }
     }
+
+    // ---- 통행하는 차량과 행인 ----
+    let traffic = null;
+    createCityTraffic({
+      scene,
+      assetUrl,
+      roadPositions,
+      ROAD_WIDTH,
+      cityMin,
+      cityMax,
+      vehicleTemplates,
+    }).then((t) => { traffic = t; });
 
     // 도로 옆 주차 차량 몇 대
     for (let n = 0; n < 10; n++) {
@@ -873,6 +924,8 @@ function startGame(mode) {
     missionPanel.hidden = false;
 
     updateMissions = (dt) => {
+      if (traffic) traffic.update(dt);
+
       pickupBeacon.rotation.y += dt;
       pickupBeacon.position.y = 6 + Math.sin(clock.elapsedTime * 2) * 0.4;
 
