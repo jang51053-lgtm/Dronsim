@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
-import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Joystick } from './joystick.js';
+import {
+  DRONE_COLORS, FEET_Y, createDroneModel, createDronePreview, createDust, loadDroneColor, saveDroneColor,
+} from './drone.js';
+import { createRotorSound, isSoundOn } from './sound.js';
 import { createCombatArena } from './combat.js';
 import { createBlockCodingMode } from './blockcode.js';
 import { buildCityMap } from './city.js';
@@ -12,14 +14,15 @@ import { loadTrainingTerrain } from './terrain.js';
 // ---- 드론 스탯 (균형형 기본기, PRD 3.1) ----
 const DRONE_STATS = {
   maxSpeed: 32,       // m/s
-  accel: 50,          // m/s^2
+  accel: 50,          // 블록 프로그램용: 정확한 거리 이동을 위해 거의 즉시 목표 속도에 도달
+  response: 6,        // 수동 조종: 1초에 목표 속도를 따라잡는 정도(클수록 민첩)
+  braking: 9,         // 수동 조종: 스틱을 놓았을 때 멈추는 정도
   damping: 4,         // 관성 감쇠
   yawSpeed: 2.6,       // rad/s
   vertSpeed: 18,       // m/s
   batteryDrainPerSec: 100 / 90, // 90초에 완전 방전
 };
 
-const DRONE_TARGET_SIZE = 3;   // 드론 모델의 최대 치수를 이 값(미터)에 맞춰 정규화
 const DRONE_RADIUS = 1.1;      // 충돌 판정용 드론 반경
 
 // GitHub Pages 같은 서브경로 배포에서도 에셋을 찾도록 base 경로를 붙인다.
@@ -63,6 +66,7 @@ const state = {
   ammo: 0,
   ammoMax: 60,
   deliveryCount: 0,
+  carrying: false,
   cameraUnlocked: !!unlocks.camera,
   turretUnlocked: !!unlocks.turret,
 };
@@ -154,7 +158,43 @@ for (const evt of ['pointerup', 'pointercancel', 'pointerleave']) {
   btnFire.addEventListener(evt, () => { state.fire = false; });
 }
 
+// ---- 드론 색 고르기 ----
+let droneColor = loadDroneColor();
+let preview = null;
+let gameStarted = false;
+createDronePreview(document.getElementById('dronePreview'), assetUrl, droneColor).then((p) => {
+  preview = p;
+  p.setColor(droneColor); // 불러오는 사이에 색을 바꿨을 수 있다
+  if (gameStarted) p.dispose();
+}).catch((err) => console.warn('드론 미리보기를 띄우지 못했습니다', err));
+
+const swatches = DRONE_COLORS.map((color) => {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'swatch';
+  btn.style.setProperty('--swatch', `#${color.shell.toString(16).padStart(6, '0')}`);
+  btn.setAttribute('aria-label', `드론 색 ${color.name}`);
+  btn.setAttribute('aria-pressed', String(color === droneColor));
+  btn.addEventListener('click', () => {
+    droneColor = color;
+    saveDroneColor(color.id);
+    swatches.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+    preview?.setColor(color);
+  });
+  document.getElementById('droneColors').append(btn);
+  return btn;
+});
+
 function startGame(mode) {
+  gameStarted = true;
+  preview?.dispose();
+  const sound = createRotorSound();
+  const btnSound = document.getElementById('btnSound');
+  const showSoundState = (on) => { btnSound.textContent = on ? '소리 끄기' : '소리 켜기'; };
+  showSoundState(isSoundOn());
+  btnSound.hidden = false;
+  btnSound.addEventListener('click', () => showSoundState(sound.toggle()));
+
   document.getElementById('startScreen').remove();
   document.getElementById('btnMenu').hidden = false;
 
@@ -196,86 +236,22 @@ function startGame(mode) {
   const drone = new THREE.Group();
   scene.add(drone);
 
-  const rotors = [];
-
-  // 로터 메시의 원점이 기체 중심 등 엉뚱한 곳에 있으면 rotation.y가 블레이드를
-  // 큰 원으로 휘두르게 만든다 — 각 로터를 자신의 바운딩박스 중심에 놓인
-  // 피벗 그룹으로 감싸서 그 자리에서 자전하도록 고정한다.
-  function pivotInPlace(mesh) {
-    const box = new THREE.Box3().setFromObject(mesh);
-    const centerWorld = box.getCenter(new THREE.Vector3());
-    const parent = mesh.parent;
-    const pivot = new THREE.Group();
-    parent.add(pivot);
-    pivot.position.copy(parent.worldToLocal(centerWorld));
-    pivot.attach(mesh);
-    return pivot;
-  }
-
-  function collectRotors(root) {
-    const meshes = [];
-    root.traverse((obj) => {
-      if (obj.isMesh) {
-        obj.castShadow = true;
-        const name = obj.name.toLowerCase();
-        if (name.includes('rotor') || name.includes('propeller') || name.includes('blade')) {
-          meshes.push(obj);
-        }
-      }
-    });
-    root.updateWorldMatrix(true, true);
-    for (const mesh of meshes) {
-      rotors.push(pivotInPlace(mesh));
-    }
-  }
-
-  new GLTFLoader().load(
-    assetUrl('assets/drone.glb'),
-    (gltf) => {
-      const model = gltf.scene;
-      const box = new THREE.Box3().setFromObject(model);
-      const size = box.getSize(new THREE.Vector3());
-      const maxDim = Math.max(size.x, size.y, size.z) || 1;
-      model.scale.setScalar(DRONE_TARGET_SIZE / maxDim);
-      drone.add(model);
-      collectRotors(model);
-    },
-    undefined,
-    (err) => {
-      console.warn('드론 GLB 로드 실패, OBJ로 대체 시도', err);
-      loadDroneObjFallback();
-    }
-  );
-
-  function loadDroneObjFallback() {
-    new MTLLoader().load(
-      assetUrl('assets/drone_fallback.mtl'),
-      (materials) => {
-        materials.preload();
-        new OBJLoader()
-          .setMaterials(materials)
-          .load(
-            assetUrl('assets/drone.obj'),
-            (obj) => {
-              drone.add(obj);
-              collectRotors(obj);
-            },
-            undefined,
-            (e) => console.error('드론 OBJ 로드도 실패', e)
-          );
-      },
-      undefined,
-      (e) => console.error('드론 MTL 로드 실패', e)
-    );
-  }
+  // 겉모습은 별도 그룹에 담아, 충돌·이동 계산과 상관없이 흔들림과 높이를 연출한다
+  const droneVisual = new THREE.Group();
+  drone.add(droneVisual);
+  let droneModel = null;
+  const droneReady = createDroneModel(assetUrl).then((model) => {
+    droneModel = model;
+    model.setColor(droneColor);
+    droneVisual.add(model.group);
+  }).catch((err) => console.error('드론 모델 로드 실패', err));
+  const dust = createDust(scene);
 
   // ---- FPV 카메라 (5회 배송 시 언락) ----
   const fpvCanvas = document.getElementById('fpvCanvas');
   const fpvPlaceholder = document.querySelector('.fpv-placeholder');
   const fpvCamera = new THREE.PerspectiveCamera(70, 4 / 3, 0.1, 500);
-  fpvCamera.position.set(0, 0.15, 0.55);
   fpvCamera.rotation.y = Math.PI; // drone.forward는 로컬 +Z라 기본 -Z를 보는 카메라를 180도 돌려야 정면을 향한다
-  drone.add(fpvCamera);
 
   const fpvRenderer = new THREE.WebGLRenderer({ canvas: fpvCanvas, antialias: true });
   fpvRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
@@ -300,26 +276,19 @@ function startGame(mode) {
     saveUnlock('camera');
     fpvCanvas.hidden = false;
     if (fpvPlaceholder) fpvPlaceholder.hidden = true;
+    droneReady.then(() => droneModel?.mountCamera(fpvCamera));
     resizeFpv();
   }
 
   // ---- 포탑 장착 (10회 배송 시 언락, 동시에 전투 모드도 해금) ----
-  let turretTemplate = null;
   let turretMounted = false;
-  async function equipTurret() {
+  function equipTurret() {
     if (turretMounted) return;
     turretMounted = true;
     state.turretUnlocked = true;
     saveUnlock('turret');
     saveUnlock('combat');
-    if (!turretTemplate) {
-      const turretScene = await new GLTFLoader().loadAsync(assetUrl('assets/addon/turret.glb')).then((g) => g.scene);
-      turretTemplate = wrapNormalized(turretScene, 0.9, 'y');
-    }
-    const turretInst = turretTemplate.clone(true);
-    turretInst.position.set(0, 0.45, -0.25);
-    turretInst.traverse((c) => { if (c.isMesh) c.castShadow = true; });
-    drone.add(turretInst);
+    droneReady.then(() => droneModel?.mountTurret()).catch((err) => console.warn('포탑 로드 실패', err));
   }
 
   // ---- 충돌 판정 (건물/지형/바닥 박스) ----
@@ -617,9 +586,9 @@ function startGame(mode) {
 
     // 드론이 들고 있는 박스(그랩하면 보임, 드론 자식으로 붙여서 같이 이동)
     const carriedBox = box.clone(true);
-    carriedBox.position.set(0, -0.75, 0);
+    carriedBox.position.set(0, -1.08, 0); // 몸체 밑면에 매단다
     carriedBox.visible = false;
-    drone.add(carriedBox);
+    droneVisual.add(carriedBox);
 
     const delivery = { stage: 'toPickup', cooldown: 0 };
     const CHARGE_RATE = 100 / 15; // 15초면 완전 충전
@@ -635,6 +604,7 @@ function startGame(mode) {
       worldBox.position.set(route.from.x, 0, route.from.z);
       worldBox.visible = true;
       carriedBox.visible = false;
+      state.carrying = false;
       dropoffPad.position.set(route.to.x, 0.05, route.to.z);
       dropoffPad.visible = false;
       setMissionText(
@@ -662,6 +632,7 @@ function startGame(mode) {
           pickupBeacon.visible = false;
           worldBox.visible = false;
           carriedBox.visible = true;
+          state.carrying = true;
           dropoffPad.visible = true;
           setMissionText(
             `배송 미션 (${state.deliveryCount}회 완료)`,
@@ -674,6 +645,7 @@ function startGame(mode) {
         const horizDist = Math.hypot(dx, dz);
         if (horizDist < PLACE_RADIUS && drone.position.y < DRONE_RADIUS + 1.5) {
           carriedBox.visible = false;
+          state.carrying = false;
           worldBox.position.copy(dropoffPad.position).setY(0);
           worldBox.visible = true;
           dropoffPad.visible = false;
@@ -827,16 +799,59 @@ function startGame(mode) {
   const clock = new THREE.Clock();
   const batteryFill = document.getElementById('batteryFill');
   const batteryPercentEl = document.getElementById('batteryPercent');
+  const powerLeds = [...document.querySelectorAll('.rc-leds i')]; // 조종기의 배터리 표시등 4칸
   const altitudeFill = document.getElementById('altitudeFill');
   const speedReadout = document.getElementById('speedReadout');
 
   const desiredCamPos = new THREE.Vector3();
   const camLookTarget = new THREE.Vector3();
   const CAM_UP_AXIS = new THREE.Vector3(0, 1, 0);
-  const TILT_ANGLE = 0.35;
+  const TILT_INPUT = 0.24;  // 스틱을 민 만큼 기울기(rad)
+  const TILT_ACCEL = 0.3;   // 속도가 변하는 만큼 더 기울기 — 출발할 때 숙이고 멈출 때 젖힌다
+  let yawRate = 0;
   const yawQuat = new THREE.Quaternion();
   const tiltQuat = new THREE.Quaternion();
   const tiltEuler = new THREE.Euler();
+
+  // 드론 바로 아래 바닥(땅 또는 지붕)의 높이
+  function groundBelow(position) {
+    let top = 0;
+    for (const box of collisionBoxes) {
+      if (box.max.y > top && box.max.y <= position.y
+        && position.x >= box.min.x && position.x <= box.max.x
+        && position.z >= box.min.z && position.z <= box.max.z) top = box.max.y;
+    }
+    return top;
+  }
+
+  // 겉모습 연출: 프로펠러, 제자리 흔들림, 착지, 먼지, 소리
+  let motorLoad = 0;
+  let rotorSpeed = 0;
+  let restOffset = 0;
+  function updateDroneLook(dt) {
+    const groundY = groundBelow(drone.position);
+    const height = drone.position.y - DRONE_RADIUS - groundY;
+    const landed = height < 0.05;
+    if (state.crashed) motorLoad = 0;
+    const target = state.crashed ? 0 : landed && motorLoad === 0 ? 0.35 : 0.78 + motorLoad * 0.22;
+    rotorSpeed = THREE.MathUtils.damp(rotorSpeed, target, state.crashed ? 1.5 : 4, dt);
+
+    // 충돌 구(반지름 1.1m)가 기체보다 커서 그대로 두면 착륙해도 떠 보인다.
+    // 바닥에 가까울수록 겉모습을 내려 다리가 땅에 닿게 한다. 짐이 있으면 짐이 닿는 높이까지만.
+    const reach = state.carrying ? 0 : -DRONE_RADIUS - FEET_Y;
+    const near = 1 - THREE.MathUtils.smoothstep(height, 0, 3);
+    restOffset = THREE.MathUtils.damp(restOffset, reach * near, 12, dt);
+    const air = THREE.MathUtils.clamp(height, 0, 1);
+    const time = clock.elapsedTime;
+    droneVisual.position.y = restOffset + Math.sin(time * 1.9) * 0.05 * air;
+    droneVisual.rotation.z = Math.sin(time * 1.3) * 0.012 * air;
+    droneVisual.rotation.x = Math.sin(time * 1.6 + 1) * 0.01 * air;
+
+    droneModel?.spinRotors(rotorSpeed, dt);
+    droneModel?.stabilizeCamera(tiltQuat);
+    dust.update(dt, drone.position, groundY, height, rotorSpeed, renderer.domElement.height);
+    sound.update(rotorSpeed, motorLoad);
+  }
 
   function updateDrone(dt) {
     if (state.crashed) return;
@@ -844,7 +859,11 @@ function startGame(mode) {
     const { throttle, yawInput, pitchInput, rollInput } = readInput();
     const isMoving = throttle !== 0 || yawInput !== 0 || pitchInput !== 0 || rollInput !== 0;
 
-    state.yaw -= yawInput * DRONE_STATS.yawSpeed * dt;
+    // 블록 프로그램은 정해진 거리·각도만큼 정확히 움직여야 하므로 즉각 반응하고,
+    // 손으로 조종할 때는 관성이 느껴지게 부드럽게 따라간다
+    const programmed = !!state.programInput;
+    yawRate = programmed ? yawInput : THREE.MathUtils.damp(yawRate, yawInput, 10, dt);
+    state.yaw -= yawRate * DRONE_STATS.yawSpeed * dt;
 
     const forward = new THREE.Vector3(Math.sin(state.yaw), 0, Math.cos(state.yaw));
     // 카메라가 드론 "뒤"에서 forward 방향을 바라보므로, 화면상 오른쪽은
@@ -856,9 +875,14 @@ function startGame(mode) {
     desired.addScaledVector(right, rollInput * DRONE_STATS.maxSpeed);
     desired.y = throttle * DRONE_STATS.vertSpeed;
 
-    state.velocity.lerp(desired, Math.min(1, DRONE_STATS.accel * dt));
-    if (!isMoving) {
-      state.velocity.multiplyScalar(Math.max(0, 1 - DRONE_STATS.damping * dt));
+    const lag = desired.clone().sub(state.velocity).divideScalar(DRONE_STATS.maxSpeed);
+    if (programmed) {
+      state.velocity.lerp(desired, Math.min(1, DRONE_STATS.accel * dt));
+      if (!isMoving) state.velocity.multiplyScalar(Math.max(0, 1 - DRONE_STATS.damping * dt));
+    } else {
+      const rate = isMoving ? DRONE_STATS.response : DRONE_STATS.braking;
+      state.velocity.lerp(desired, 1 - Math.exp(-rate * dt));
+      if (!isMoving && state.velocity.lengthSq() < 0.01) state.velocity.set(0, 0, 0);
     }
 
     drone.position.addScaledVector(state.velocity, dt);
@@ -872,16 +896,16 @@ function startGame(mode) {
     // 단순히 rotation.x/z를 직접 넣으면 요(yaw)가 0이 아닐 때 기울어지는
     // 축이 화면 기준과 어긋난다. yaw 쿼터니언 * 로컬 기울임 쿼터니언 순서로
     // 합성해야 어느 방향을 보고 있든 "왼쪽으로 이동 = 왼쪽으로 기욺"이 성립한다.
-    state.pitchTilt = THREE.MathUtils.lerp(state.pitchTilt, pitchInput * TILT_ANGLE, 0.15);
-    state.rollTilt = THREE.MathUtils.lerp(state.rollTilt, rollInput * TILT_ANGLE, 0.15);
+    const pitchTarget = pitchInput * TILT_INPUT + lag.dot(forward) * TILT_ACCEL;
+    const rollTarget = rollInput * TILT_INPUT + lag.dot(right) * TILT_ACCEL;
+    state.pitchTilt = THREE.MathUtils.damp(state.pitchTilt, pitchTarget, 9, dt);
+    state.rollTilt = THREE.MathUtils.damp(state.rollTilt, rollTarget, 9, dt);
     tiltEuler.set(state.pitchTilt, 0, state.rollTilt);
     tiltQuat.setFromEuler(tiltEuler);
     yawQuat.setFromAxisAngle(CAM_UP_AXIS, state.yaw);
     drone.quaternion.copy(yawQuat).multiply(tiltQuat);
 
-    for (const r of rotors) {
-      r.rotation.y += dt * (isMoving ? 40 : 18);
-    }
+    motorLoad = Math.min(1, Math.max(0, throttle) * 0.7 + Math.hypot(pitchInput, rollInput) * 0.5);
 
     if (isMoving && state.battery > 0) {
       state.battery = Math.max(0, state.battery - DRONE_STATS.batteryDrainPerSec * dt);
@@ -896,6 +920,7 @@ function startGame(mode) {
     const speedKmh = state.velocity.length() * 3.6;
     batteryFill.style.width = `${state.battery}%`;
     batteryPercentEl.textContent = `${Math.round(state.battery)}%`;
+    powerLeds.forEach((led, i) => led.classList.toggle('on', state.battery > i * 25));
     altitudeFill.style.width = `${Math.min(100, Math.max(0, drone.position.y / 70) * 100)}%`;
     speedReadout.textContent = `${speedKmh.toFixed(0)} km/h`;
   }
@@ -951,6 +976,7 @@ function startGame(mode) {
     const dt = Math.min(0.05, clock.getDelta());
     pollGamepad();
     updateDrone(dt);
+    updateDroneLook(dt);
     updateCamera(dt);
     followSun();
     renderer.render(scene, camera);

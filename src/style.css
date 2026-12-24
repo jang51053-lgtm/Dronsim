@@ -48,9 +48,12 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 12px;
-  padding: 32px 28px;
-  width: min(90vw, 340px);
+  gap: 10px;
+  padding: 20px 28px;
+  width: min(94vw, 380px);
+  max-height: 100%;
+  overflow-y: auto;
+  touch-action: pan-y;
   color: #fff;
   text-align: center;
 }
@@ -63,7 +66,33 @@ html, body {
 .start-card p {
   color: rgba(255,255,255,0.6);
   font-size: 13px;
-  margin-bottom: 12px;
+  margin-bottom: 4px;
+}
+
+#dronePreview {
+  display: block;
+  width: 100%;
+  height: clamp(110px, 21vh, 170px);
+}
+
+#droneColors {
+  display: flex;
+  justify-content: space-between;
+}
+
+.swatch {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 2px solid rgba(255,255,255,0.28);
+  background: var(--swatch);
+  cursor: pointer;
+}
+
+.swatch[aria-pressed="true"] {
+  border-color: #fff;
+  outline: 2px solid #fff;
+  outline-offset: 2px;
 }
 
 .mode-btn {
@@ -105,7 +134,11 @@ html, body {
   color: rgba(255,255,255,0.6);
 }
 
-#btnMenu {
+#btnSound {
+  top: 60px;
+}
+
+.corner-btn {
   position: absolute;
   top: 16px;
   right: 16px;
@@ -237,25 +270,27 @@ html, body {
 
 #btnFire {
   position: absolute;
-  right: 6%;
-  bottom: 62%;
-  width: clamp(44px, 8vw, 62px);
-  height: clamp(44px, 8vw, 62px);
+  right: 25.8%;
+  bottom: 34%;
+  width: clamp(48px, 8vw, 64px);
+  height: clamp(48px, 8vw, 64px);
   border-radius: 50%;
-  border: 2px solid rgba(255,255,255,0.35);
-  background: radial-gradient(circle at 35% 30%, #ef5350, #b71c1c 75%);
+  border: none;
+  background: radial-gradient(circle at 38% 28%, #ff7a70 0%, #e0312b 38%, #a11512 100%);
   color: #fff;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 0 3px 10px rgba(0,0,0,0.5);
+  /* 안쪽부터: 버튼 윗면 광택, 검은 홈, 금속 테 */
+  box-shadow: inset 0 2px 3px rgba(255,255,255,0.45), inset 0 -4px 7px rgba(80,0,0,0.5),
+    0 0 0 3px #131518, 0 0 0 5px #7c838c, 0 5px 10px 4px rgba(0,0,0,0.45);
   touch-action: none;
   user-select: none;
 }
 
 #btnFire:active {
-  background: radial-gradient(circle at 35% 30%, #ff8a80, #d32f2f 75%);
-  transform: scale(0.94);
+  background: radial-gradient(circle at 38% 28%, #f0584e 0%, #c32621 45%, #8b100e 100%);
+  box-shadow: inset 0 3px 8px rgba(60,0,0,0.7), 0 0 0 3px #131518, 0 0 0 5px #7c838c;
 }
 
 #speedReadout {
@@ -266,7 +301,7 @@ html, body {
 
 #hint {
   position: absolute;
-  bottom: min(25vh, 198px);
+  bottom: calc(min(24vh, 190px) + env(safe-area-inset-bottom, 0px) + 44px); /* 안테나 위로 */
   left: 50%;
   transform: translateX(-50%);
   color: rgba(255,255,255,0.65);
@@ -364,63 +399,135 @@ body.coding-panel-open #missionPanel {
 
 .rc-body {
   position: relative;
-  width: min(100%, 760px);
+  width: min(100%, 780px);
   height: 100%;
-  background: linear-gradient(180deg, #4a4f57 0%, #2b2e34 55%, #1f2126 100%);
-  border-radius: 22px 22px 0 0;
-  border: 1px solid rgba(255,255,255,0.08);
-  border-bottom: none;
-  box-shadow: 0 -12px 32px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.12);
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  padding: 0 5% 14px;
   pointer-events: auto;
 }
 
-.rc-antenna {
+/* 몸체: 무광 플라스틱. 위쪽 모서리는 빛을 받고 아래로 갈수록 어두워진다 */
+.rc-shell {
   position: absolute;
-  top: -30px;
-  width: 5px;
-  height: 38px;
-  background: linear-gradient(180deg, #1a1c20, #303339);
-  border-radius: 3px;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 9.5% 0;
+  overflow: hidden;
+  border-radius: 74px 74px 0 0 / 88px 88px 0 0;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, #5b616a 0%, #454a52 16%, #383c43 60%, #2a2d33 100%);
+  box-shadow:
+    inset 0 2px 1px rgba(255,255,255,0.32),
+    inset 0 9px 14px -6px rgba(255,255,255,0.16),
+    0 -10px 26px rgba(0,0,0,0.42);
 }
-.rc-antenna::after {
+
+/* 두 겉판이 맞물리는 틈 */
+.rc-shell::before {
   content: '';
   position: absolute;
-  top: -4px;
-  left: -2px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #303339;
+  inset: 8px 8px -4px;
+  border-radius: 67px 67px 0 0 / 80px 80px 0 0;
+  border: 1px solid rgba(0,0,0,0.4);
+  box-shadow: 0 1px 0 rgba(255,255,255,0.07);
+  pointer-events: none;
 }
-.rc-antenna-left { left: 8%; transform: rotate(-16deg); transform-origin: bottom center; }
-.rc-antenna-right { right: 8%; transform: rotate(16deg); transform-origin: bottom center; }
+
+/* 양옆 고무 손잡이: 오톨도톨한 미끄럼 방지 무늬 */
+.rc-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8.5%;
+  background:
+    radial-gradient(circle at 50% 35%, rgba(255,255,255,0.13) 0 1px, transparent 1.6px) 0 0 / 7px 7px,
+    #1c1e22;
+  pointer-events: none;
+}
+.rc-grip-left { left: 0; border-radius: 0 60px 0 0 / 0 70% 0 0; box-shadow: 1px 0 0 rgba(255,255,255,0.09), 2px 0 5px rgba(0,0,0,0.45); }
+.rc-grip-right { right: 0; border-radius: 60px 0 0 0 / 70% 0 0 0; box-shadow: -1px 0 0 rgba(255,255,255,0.09), -2px 0 5px rgba(0,0,0,0.45); }
+
+.rc-screw {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background:
+    linear-gradient(35deg, transparent 42%, #0e0f11 42% 58%, transparent 58%),
+    radial-gradient(circle at 35% 30%, #a3a9b1, #555b63 80%);
+  box-shadow: 0 0 0 1.5px rgba(0,0,0,0.5);
+  pointer-events: none;
+}
+
+/* 납작한 막대형 안테나: 몸체 뒤에서 솟는다 */
+.rc-antenna {
+  position: absolute;
+  top: -34px;
+  width: 17px;
+  height: 70px;
+  border-radius: 7px 7px 3px 3px;
+  background: linear-gradient(90deg, #15171a, #3c4047 38%, #2a2d32 62%, #111214);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.25);
+}
+.rc-antenna-left { left: 15%; transform: rotate(-9deg); transform-origin: bottom center; }
+.rc-antenna-right { right: 15%; transform: rotate(9deg); transform-origin: bottom center; }
+
+/* 어깨의 톱니 다이얼(장식) */
+.rc-wheel {
+  position: absolute;
+  top: -7px;
+  width: 58px;
+  height: 22px;
+  border-radius: 7px 7px 0 0;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,0.22), transparent 45%),
+    repeating-linear-gradient(90deg, #1a1c1f 0 3px, #565c65 3px 5px);
+}
+.rc-wheel-left { left: 25%; }
+.rc-wheel-right { right: 25%; }
+
+/* ---- 가운데 화면 ---- */
+.rc-center {
+  position: relative;
+  height: 88%;
+  aspect-ratio: 1.3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
 
 .rc-screen {
   position: relative;
-  width: 30%;
-  max-width: 170px;
-  aspect-ratio: 4 / 3;
-  margin-bottom: 24px;
-  background: #131417;
-  border: 5px solid #17181b;
-  border-radius: 14px;
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06), 0 4px 10px rgba(0,0,0,0.4);
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  padding: 7px;
   display: flex;
+  border-radius: 13px;
+  background: linear-gradient(160deg, #1d1f23, #08090a 60%);
+  box-shadow: 0 0 0 1px #000, 0 1px 0 1px rgba(255,255,255,0.16), inset 0 0 0 1px rgba(255,255,255,0.08);
 }
 
 #fpvScreen {
   position: relative;
   flex: 1;
   background: #000;
-  border-radius: 9px;
+  border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
+}
+
+/* 유리에 비친 빛 */
+#fpvScreen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(118deg, rgba(255,255,255,0.13) 0 24%, rgba(255,255,255,0.03) 24.5% 38%, transparent 38.5%);
+  pointer-events: none;
 }
 
 #fpvCanvas {
@@ -432,43 +539,69 @@ body.coding-panel-open #missionPanel {
 }
 
 .fpv-placeholder {
-  color: rgba(255,255,255,0.28);
+  color: rgba(255,255,255,0.5);
   font-size: 12px;
   user-select: none;
 }
 
-.rc-status-dot {
-  position: absolute;
-  bottom: -8px;
-  right: -6px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #f5a623;
-  box-shadow: 0 0 6px 1px rgba(245, 166, 35, 0.8);
+/* 배터리 표시등: 한 칸이 25% */
+.rc-leds {
+  display: flex;
+  gap: 7px;
+  padding: 0 0 5px;
+}
+.rc-leds i {
+  width: 14px;
+  height: 4px;
+  border-radius: 2px;
+  background: #17191c;
+  box-shadow: inset 0 1px 1px rgba(0,0,0,0.8), 0 1px 0 rgba(255,255,255,0.08);
+}
+.rc-leds i.on {
+  background: #d8ffe4;
+  box-shadow: 0 0 6px 1px rgba(87, 230, 136, 0.75);
 }
 
+/* ---- 스틱 ---- */
 .joystick-zone {
   position: relative;
-  width: clamp(64px, 11vw, 92px);
-  height: clamp(64px, 11vw, 92px);
+  width: clamp(76px, 13vw, 108px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   touch-action: none;
+  cursor: grab;
 }
 
+/* 금속 테 안쪽으로 움푹 팬 원뿔 */
 .joystick-base {
   position: relative;
   width: 100%;
-  height: 100%;
+  aspect-ratio: 1;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #33363c, #17181b 75%);
-  border: 2px solid rgba(255,255,255,0.15);
-  box-shadow: inset 0 4px 10px rgba(0,0,0,0.6);
+  background:
+    radial-gradient(circle, #0a0b0c 0 20%, #1b1d20 45%, #2b2e33 68%, #17191b 71%) padding-box,
+    conic-gradient(from 20deg, #dfe3e8, #7b828b 12%, #c9ced5 25%, #666c75 40%, #d5dae0 52%, #747b84 66%, #c3c8cf 78%, #6b717a 90%, #dfe3e8) border-box;
+  border: 4px solid transparent;
+  box-shadow: 0 0 0 2px rgba(0,0,0,0.55), 0 3px 7px rgba(0,0,0,0.5);
 }
 
+/* 상하좌우 눈금 */
+.joystick-base::before {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  background:
+    linear-gradient(#aab0b8, #aab0b8) 50% 0 / 2px 6px,
+    linear-gradient(#aab0b8, #aab0b8) 50% 100% / 2px 6px,
+    linear-gradient(#aab0b8, #aab0b8) 0 50% / 6px 2px,
+    linear-gradient(#aab0b8, #aab0b8) 100% 50% / 6px 2px;
+  background-repeat: no-repeat;
+  opacity: 0.55;
+}
+
+/* 톱니를 새긴 알루미늄 머리 */
 .joystick-stick {
   position: absolute;
   top: 50%;
@@ -478,15 +611,33 @@ body.coding-panel-open #missionPanel {
   margin-left: -23%;
   margin-top: -23%;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #6b7078, #35373c 75%);
-  border: 2px solid rgba(255,255,255,0.3);
-  box-shadow: 0 3px 8px rgba(0,0,0,0.5);
+  background: repeating-conic-gradient(#e8ebee 0 5deg, #6d737b 5deg 10deg);
+  box-shadow: 0 7px 11px rgba(0,0,0,0.65), 0 2px 3px rgba(0,0,0,0.6);
   pointer-events: none;
+}
+.joystick-stick::before {
+  content: '';
+  position: absolute;
+  inset: 11%;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #4a4f56 0 14%, transparent 15%),
+    repeating-radial-gradient(circle, rgba(0,0,0,0.14) 0 1px, transparent 1px 4px),
+    linear-gradient(145deg, #f2f4f6, #9aa1a9 55%, #757b84);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,0.8), 0 0 0 1px rgba(0,0,0,0.35);
 }
 
 .stick-label {
-  font-size: 10px;
-  color: rgba(255,255,255,0.45);
+  font-size: 11px;
+  color: rgba(255,255,255,0.75);
   white-space: nowrap;
   user-select: none;
+}
+
+/* 세로 태블릿: 미션 안내가 왼쪽 HUD와 오른쪽 버튼 사이에 들어가게 좁힌다 */
+@media (min-width: 600px) and (max-width: 900px) {
+  body:not(.coding-panel-open) #missionPanel {
+    left: calc(50% + 72px);
+    max-width: calc(100% - 370px);
+  }
 }

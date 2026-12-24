@@ -13,7 +13,9 @@
     <div id="startScreen">
       <div class="start-card">
         <h1>드론 비행 시뮬레이션</h1>
-        <p>모드를 선택하세요</p>
+        <canvas id="dronePreview" aria-label="내 드론 미리보기"></canvas>
+        <div id="droneColors" role="group" aria-label="드론 색 고르기"></div>
+        <p>드론 색을 고르고 모드를 선택하세요</p>
         <button id="btnModeTraining" class="mode-btn">
           <strong>비행 훈련</strong>
           <span>초록 훈련장 · 링 통과 + 착륙 미션</span>
@@ -33,7 +35,8 @@
       </div>
     </div>
 
-    <button id="btnMenu" hidden>메뉴로</button>
+    <button id="btnMenu" class="corner-btn" hidden>메뉴로</button>
+    <button id="btnSound" class="corner-btn" hidden>소리 끄기</button>
 
     <div id="padStatus" hidden></div>
 
@@ -81,32 +84,44 @@
 
     <div id="controllerDock">
       <div class="rc-body">
+        <!-- 몸체 뒤로 보이는 부품: 안테나, 어깨 다이얼 -->
         <div class="rc-antenna rc-antenna-left"></div>
         <div class="rc-antenna rc-antenna-right"></div>
+        <div class="rc-wheel rc-wheel-left"></div>
+        <div class="rc-wheel rc-wheel-right"></div>
 
-        <div id="joystickLeft" class="joystick-zone">
-          <div class="joystick-base">
-            <div class="joystick-stick"></div>
-          </div>
-          <span class="stick-label">상승·하강 / 회전</span>
-        </div>
+        <div class="rc-shell">
+          <div class="rc-grip rc-grip-left"></div>
+          <div class="rc-grip rc-grip-right"></div>
+          <i class="rc-screw" style="left: 13.5%; top: 14px"></i>
+          <i class="rc-screw" style="right: 13.5%; top: 14px"></i>
 
-        <div class="rc-screen">
-          <div id="fpvScreen">
-            <canvas id="fpvCanvas" hidden></canvas>
-            <span class="fpv-placeholder">카메라 미장착</span>
+          <div id="joystickLeft" class="joystick-zone">
+            <div class="joystick-base">
+              <div class="joystick-stick"></div>
+            </div>
+            <span class="stick-label">상승·하강 / 회전</span>
           </div>
-          <div class="rc-status-dot"></div>
+
+          <div class="rc-center">
+            <div class="rc-screen">
+              <div id="fpvScreen">
+                <canvas id="fpvCanvas" hidden></canvas>
+                <span class="fpv-placeholder">카메라 미장착</span>
+              </div>
+            </div>
+            <div class="rc-leds" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          </div>
+
+          <div id="joystickRight" class="joystick-zone">
+            <div class="joystick-base">
+              <div class="joystick-stick"></div>
+            </div>
+            <span class="stick-label">전후 · 좌우 이동</span>
+          </div>
         </div>
 
         <button id="btnFire" hidden>발사</button>
-
-        <div id="joystickRight" class="joystick-zone">
-          <div class="joystick-base">
-            <div class="joystick-stick"></div>
-          </div>
-          <span class="stick-label">전후 · 좌우 이동</span>
-        </div>
       </div>
     </div>
   </div>
