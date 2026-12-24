@@ -350,6 +350,32 @@ function startGame(mode) {
     }
   }
 
+  // 블렌더로 만든 저폴리 대지 (훈련장·코딩 비행 공용).
+  // 로드 전에도 비행할 수 있도록 단색 평면을 먼저 깔고, 도착하면 교체한다.
+  function loadTrainingTerrain() {
+    const placeholder = new THREE.Mesh(
+      new THREE.PlaneGeometry(680, 680),
+      new THREE.MeshStandardMaterial({ color: 0x4caf50 })
+    );
+    placeholder.rotation.x = -Math.PI / 2;
+    placeholder.receiveShadow = true;
+    scene.add(placeholder);
+
+    new GLTFLoader().load(
+      assetUrl('assets/terrain/training-field.glb'),
+      (gltf) => {
+        const terrain = gltf.scene;
+        terrain.traverse((c) => { if (c.isMesh) c.receiveShadow = true; });
+        scene.add(terrain);
+        scene.remove(placeholder);
+        placeholder.geometry.dispose();
+        placeholder.material.dispose();
+      },
+      undefined,
+      (err) => console.warn('대지 로드 실패, 단색 평면을 유지합니다', err)
+    );
+  }
+
   // ---- 미션 (훈련장 모드 전용) ----
   const missionPanel = document.getElementById('missionPanel');
   const missionTitleEl = document.getElementById('missionTitle');
@@ -362,16 +388,12 @@ function startGame(mode) {
   }
 
   function buildTrainingField() {
-    // 평평한 초록 훈련장 (실제 드론 교본처럼 착륙 상태에서 이륙 -> 링 통과 -> 지정 착륙)
-    const groundSize = 400;
-    const groundGeo = new THREE.PlaneGeometry(groundSize, groundSize, 40, 40);
-    const groundMat = new THREE.MeshStandardMaterial({ color: 0x4caf50 });
-    const groundMesh = new THREE.Mesh(groundGeo, groundMat);
-    groundMesh.rotation.x = -Math.PI / 2;
-    groundMesh.receiveShadow = true;
-    scene.add(groundMesh);
+    // 실제 드론 교본처럼 착륙 상태에서 이륙 -> 링 통과 -> 지정 착륙
+    loadTrainingTerrain();
 
-    // 바닥을 하나의 충돌 박스로 등록 (드론 반경만큼 위에서 멈춤)
+    // 바닥을 하나의 충돌 박스로 등록 (드론 반경만큼 위에서 멈춤).
+    // 지형의 비행 구역은 평탄하게 만들어 뒀으므로 평면 판정으로 충분하다.
+    const groundSize = 400;
     collisionBoxes.push(new THREE.Box3(
       new THREE.Vector3(-groundSize, -20, -groundSize),
       new THREE.Vector3(groundSize, 0, groundSize)
@@ -947,6 +969,7 @@ function startGame(mode) {
       collisionBoxes,
       setMissionText,
       DRONE_RADIUS,
+      assetUrl,
       ui: {
         blocklyArea: document.getElementById('blocklyArea'),
         btnRun: document.getElementById('btnRun'),

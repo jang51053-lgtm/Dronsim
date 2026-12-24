@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 // 코딩 비행(4단계): 블록을 조립해 드론을 자동 비행시키는 모드.
 // 블록이 만든 명령은 수동 조작과 같은 입력값(스로틀/요/피치/롤)으로 변환되어
@@ -122,22 +123,37 @@ function moveInput(dir) {
 }
 
 export async function createBlockCodingMode(ctx) {
-  const { scene, camera, drone, state, collisionBoxes, setMissionText, DRONE_RADIUS, ui } = ctx;
+  const { scene, camera, drone, state, collisionBoxes, setMissionText, DRONE_RADIUS, assetUrl, ui } = ctx;
 
   const BlocklyModule = await import('blockly');
   const Blockly = BlocklyModule.default ?? BlocklyModule;
   const koModule = await import('blockly/msg/ko');
   Blockly.setLocale(koModule.default ?? koModule);
 
-  // ---- 지형 ----
+  // ---- 지형 (훈련장과 같은 저폴리 대지) ----
   const groundSize = 400;
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(groundSize, groundSize),
+  const placeholderGround = new THREE.Mesh(
+    new THREE.PlaneGeometry(680, 680),
     new THREE.MeshStandardMaterial({ color: 0x4caf50 })
   );
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  scene.add(ground);
+  placeholderGround.rotation.x = -Math.PI / 2;
+  placeholderGround.receiveShadow = true;
+  scene.add(placeholderGround);
+
+  new GLTFLoader().load(
+    assetUrl('assets/terrain/training-field.glb'),
+    (gltf) => {
+      gltf.scene.traverse((c) => { if (c.isMesh) c.receiveShadow = true; });
+      scene.add(gltf.scene);
+      scene.remove(placeholderGround);
+      placeholderGround.geometry.dispose();
+      placeholderGround.material.dispose();
+    },
+    undefined,
+    (err) => console.warn('대지 로드 실패, 단색 평면을 유지합니다', err)
+  );
+
+  // 비행 구역이 평탄하므로 충돌은 평면 판정으로 충분
   collisionBoxes.push(new THREE.Box3(
     new THREE.Vector3(-groundSize, -20, -groundSize),
     new THREE.Vector3(groundSize, 0, groundSize)
